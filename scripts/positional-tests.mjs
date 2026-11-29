@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { findPositionalSetup, monthlyPositionalCandles, positionalAllocation, readPositionalThresholds, scanPositionalStock } from "../src/lib/positional.ts";
 
+import { earningsMonthlySession } from "../src/lib/earnings.ts";
+
 const closes = [
   ...Array.from({ length: 12 }, (_, i) => 166 - i),
   150, 145, 143, 139, 133, 128, 122, 120, 113, 105, 97, 82,
@@ -90,4 +92,15 @@ const longClean = scanPositionalStock(monthlyPositionalCandles(longHistory, "202
   new URLSearchParams("clean=1&stages=&trendYears=3"));
 assert.equal(longClean.trendMonths, 36);
 assert.equal(findPositionalSetup(monthlyPositionalCandles(longHistory, "2023-07"), threeYears).stage, "Already moved");
+const earningsMonths = [{ trade_date: "2025-01-31" }, { trade_date: "2025-02-28" }, { trade_date: "2025-04-30" }];
+const monthlyFilings = [
+  { periodEnd: "2024-09-30", filedAt: "2025-01-02 16:00:00" },
+  { periodEnd: "2024-12-31", filedAt: "2025-01-31 15:30:00" },
+  { periodEnd: "2025-01-31", filedAt: "2025-02-28 15:31:00" },
+  { periodEnd: "2025-02-28", filedAt: "2025-03-04 12:00:00" },
+];
+assert.deepEqual(earningsMonthlySession(monthlyFilings, earningsMonths), [
+  { ...monthlyFilings[0], session: "2025-01-31" },
+  { ...monthlyFilings[1], session: "2025-02-28" },
+]);
 console.log("Positional aggregation, 1–3 year downtrends, stages, scan filters, and allocation checks passed.");

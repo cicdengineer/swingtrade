@@ -8,7 +8,7 @@
 .open:focus-visible { outline: 2px solid #5586e8; outline-offset: 4px; }
 .tileHeader { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; }
 .tileHeader h2 { margin: 0; }
-.chart { display: block; margin: 0.7rem 0; }
+.chart { display: block; margin: 0.7rem 0 0; --positional-up: #218459; --positional-down: #c94b4c; --positional-high-volume: #1499e9; --positional-low-volume: #f2bd35; }
 .chart svg { width: 100%; display: block; }
 .chart text { fill: currentColor; opacity: 0.75; font-size: 10px; }
 .legend { display: flex; flex-wrap: wrap; gap: 0.8rem; font-size: 0.75rem; }
@@ -18,7 +18,6 @@
 .resistance { stroke: #11977e; }
 .ema { stroke: #c48a16; stroke-width: 1.7; fill: none; }
 .emaKey { color: #c48a16; }
-.volumeKey { color: #8052e4; }
 .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 0.55rem; margin-block: 0.75rem; font-size: 0.78rem; }
 .metrics dt { opacity: 0.75; }
 .metrics dd { margin: 0.15rem 0 0; font-weight: 650; }
@@ -35,23 +34,42 @@
 .cash { display: grid; gap: 0.4rem; max-width: 18rem; }
 
 .stage { display: inline-block; padding: 0.25rem 0.65rem; border-radius: 999px; background: color-mix(in srgb, #9470fa 18%, var(--panel)); color: var(--text); font-size: 0.75rem; font-weight: 650; }
-.popupHeader { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin: 0; padding: clamp(1rem, 2.4vw, 2rem); border-bottom: 1px solid var(--line); background: linear-gradient(120deg, color-mix(in srgb, #10b495 20%, var(--panel)), color-mix(in srgb, #9470fa 15%, var(--panel))); }
+.popupHeader { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin: 0; padding: clamp(1rem, 2.4vw, 1.6rem); border-bottom: 1px solid var(--line); background: var(--panel); }
 .popupHeader h2 { margin: 0 0 0.5rem; font-size: clamp(1.25rem, 2.3vw, 2rem); }
 .popupHeader h2 small { font-size: 0.72em; font-weight: 500; }
 .popupTags { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; font-size: 0.8rem; }
 .popupBody { padding: clamp(0.7rem, 2.4vw, 1.75rem); }
-.expandedChart { padding: clamp(0.45rem, 1.5vw, 1.15rem); margin-top: 0; border: 1px solid var(--line); border-radius: 12px; background: linear-gradient(160deg, color-mix(in srgb, #10b495 7%, var(--panel)), color-mix(in srgb, #9470fa 8%, var(--panel))); overflow-x: auto; }
-.expandedChart svg { min-width: 540px; }
+.expandedChart { padding: 0.8rem; margin: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); overflow-x: auto; }
+.plot { display: block; }
+.expandedChart .plot { min-width: 540px; }
 .expandedChart text { font-size: 13px; }
 .expandedChart .ema { stroke: #e6a11d; stroke-width: 2.6; }
-.expandedChart .legend { margin-top: 0.5rem; }
 .supportKey { color: #e65470; }
 .resistanceKey { color: #11886f; }
 .popupBody .metrics { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.65rem; }
 .popupBody .metrics > div { padding: 0.65rem; border: 1px solid var(--line); border-radius: 8px; }
-.sizing { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 0.5rem 1rem; }
-.sizing p { margin: 0 0 0.45rem; font-size: 0.8rem; }
+.sizing { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem 1rem; margin-bottom: 1rem; }
+.sizing :global(.entry-sizing-tile) { width: min(100%, 370px); border-radius: 10px; }
 @media (max-width: 600px) {
   .dialog { width: calc(100vw - 0.75rem); max-height: 96dvh; }
   .popupBody .metrics { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
 }
+
+.chartShell { margin-block: 0.8rem; }
+.chartToolbar { border-radius: 8px 8px 0 0; }
+.chartNote { font-size: 0.8rem; color: var(--muted); }
+.legend { color: var(--muted); margin-bottom: 0.35rem; }
+.legend > span { display: inline-flex; align-items: center; gap: 0.35rem; }
+.legend > span::before { content: ""; width: 0.7rem; height: 2px; background: var(--key-color); }
+.candleKey { --key-color: var(--positional-up); }
+.emaKey { --key-color: #e6a11d; }
+.supportKey { --key-color: #df5261; }
+.resistanceKey { --key-color: #11977e; }
+.highVolumeKey { --key-color: var(--positional-high-volume); }
+.lowVolumeKey { --key-color: var(--positional-low-volume); }
+.volume { margin-top: 0.25rem; }
+
+.plot :global(.earnings-dot) { text-align: center; }
+.expandedChart .legend { gap: 0.4rem 0.8rem; }
+.expandedChart .legend .highVolumeKey::after { content: "≥ 1.5×"; }
+.expandedChart .legend .lowVolumeKey::after { content: "≤ 0.3×"; }

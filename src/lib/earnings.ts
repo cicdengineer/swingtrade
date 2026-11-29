@@ -45,6 +45,22 @@ export function earningsSession(events: EarningsEvent[], rows: { trade_date: str
   });
 }
 
+export function earningsMonthlySession(events: EarningsEvent[], rows: { trade_date: string }[]) {
+  return events.flatMap(event => {
+    const day = event.filedAt.slice(0, 10);
+    const month = day.slice(0, 7);
+    const index = rows.findIndex(row => row.trade_date.startsWith(month));
+    if (index < 0) return [];
+    const lastSession = rows[index].trade_date;
+    if (day < lastSession || (day === lastSession && event.filedAt.slice(11) < "15:30:00")) {
+      return [{ ...event, session: lastSession }];
+    }
+    const nextMonth = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1)).toISOString().slice(0, 7);
+    const next = rows[index + 1];
+    return next?.trade_date.startsWith(nextMonth) ? [{ ...event, session: next.trade_date }] : [];
+  });
+}
+
 export function latestEarningsCandle(events: EarningsEvent[] | undefined, rows: { trade_date: string; high: number }[]) {
   if (!events?.length) return;
   const sessions = earningsSession(events, rows);

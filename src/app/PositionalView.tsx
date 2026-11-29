@@ -2,67 +2,108 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { defaultPositionalTrendYears, positionalAllocation, positionalFilterKeys, positionalFilters, positionalStages, positionalThresholdKeys, positionalThresholds, positionalTrendYears, type PositionalRow, type PositionalScan } from "@/lib/positional";
+import type { EarningsEvent } from "@/lib/earnings";
+import { EarningsMarkers, useEarnings } from "./EarningsMarkers";
 import styles from "./PositionalView.module.css";
 
 const price = (value: number) => value.toLocaleString("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 });
 const percent = (value: number) => `${value.toFixed(1)}%`;
 
-function MonthlyChart({ row, compact = false }: { row: PositionalRow; compact?: boolean }) {
+function MonthlyChart({ row, events, compact = false }: { row: PositionalRow; events?: EarningsEvent[]; compact?: boolean }) {
   const trendStart = row.candles.findIndex(bar => bar.month === row.trendStartMonth);
   const tileStart = Math.min(Math.max(0, row.candles.length - 30), Math.max(0, trendStart));
   const bars = compact ? row.candles.slice(tileStart) : row.candles;
   const width = compact ? 340 : 1100;
-  const height = compact ? 165 : 475;
+  const priceHeight = compact ? 120 : 350;
+  const volumeHeight = compact ? 38 : 82;
+  const volumeBottom = volumeHeight - (compact ? 12 : 22);
   const right = width - (compact ? 6 : 68);
-  const priceBottom = height - (compact ? 47 : 102);
-  const volumeBottom = height - 23;
   const gap = (right - 6) / bars.length;
   const x = (index: number) => 6 + (index + 0.5) * gap;
   const emaValues = bars.flatMap(bar => bar.ema10 === undefined ? [] : [bar.ema10]);
   const low = Math.min(...bars.map(bar => bar.low), ...emaValues) * 0.97;
   const high = Math.max(...bars.map(bar => bar.high), ...emaValues) * 1.03;
-  const y = (value: number) => 7 + (high - value) / (high - low) * (priceBottom - 7);
+  const y = (value: number) => 7 + (high - value) / (high - low) * (priceHeight - 15);
   const maxVolume = Math.max(1, ...bars.map(bar => bar.volume));
   const levels = row.levels;
   const baseIndex = bars.findIndex(bar => bar.month === levels?.baseStart);
   const grid = Array.from({ length: 4 }, (_, i) => low + (high - low) * i / 3);
   const labelStep = compact ? Math.max(6, Math.ceil(bars.length / 5)) : 12;
-  const bottomVolumeMonth = row.bottomVolume?.month;
+  const bodyWidth = Math.max(1, gap * 0.58);
 
   return <span className={`${styles.chart}${compact ? "" : ` ${styles.expandedChart}`}`}>
-    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${row.symbol} monthly candlesticks with 10 EMA and volume`}>
-      {grid.map(level => <g key={level}>
-        <line x1="0" x2={right} y1={y(level)} y2={y(level)} className={styles.gridline} />
-        {!compact && <text x={right + 5} y={y(level) + 3}>{Math.round(level).toLocaleString("en-IN")}</text>}
-      </g>)}
-      {!compact && levels && [levels.support, levels.resistance].map((level, index) => <line key={index} className={index ? styles.resistance : styles.support}
-        x1={x(Math.max(0, baseIndex))} x2={right} y1={y(level)} y2={y(level)}>
-        <title>{index ? "Base resistance" : "Base support"} {price(level)}</title>
-      </line>)}
-      {bars.map((bar, i) => {
-        const color = bar.close >= bar.open ? "#10b495" : "#f35b75";
-        const volumeHeight = bar.volume / maxVolume * (volumeBottom - priceBottom - 8);
-        const bodyWidth = Math.max(1, gap * 0.62);
-        return <g key={bar.month}>
-          {!compact && <title>{`${bar.month} · O ${price(bar.open)} · H ${price(bar.high)} · L ${price(bar.low)} · C ${price(bar.close)} · EMA ${bar.ema10 === undefined ? "—" : price(bar.ema10)} · Volume ${bar.volume.toLocaleString("en-IN")}`}</title>}
-          <line x1={x(i)} x2={x(i)} y1={y(bar.high)} y2={y(bar.low)} stroke={color} />
-          <rect x={x(i) - bodyWidth / 2} y={y(Math.max(bar.open, bar.close))} width={bodyWidth}
-            height={Math.max(1, Math.abs(y(bar.open) - y(bar.close)))} fill={color} />
-          <rect x={x(i) - bodyWidth / 2} y={volumeBottom - volumeHeight} width={bodyWidth} height={volumeHeight}
-            fill={bar.month === bottomVolumeMonth ? "#9670fa" : color} opacity={bar.month === bottomVolumeMonth ? 1 : 0.6} />
-          {i % labelStep === 0 && i < bars.length - 4 && <text x={x(i)} y={height - 7} textAnchor={i === 0 ? "start" : "middle"}>{bar.month}</text>}
-        </g>;
-      })}
-      <text x={right} y={height - 7} textAnchor="end">{bars.at(-1)?.month}</text>
-      <path className={styles.ema} d={bars.map((bar, i) => bar.ema10 === undefined ? "" :
-        `${i > 0 && bars[i - 1].ema10 !== undefined ? "L" : "M"}${x(i)},${y(bar.ema10)}`).join(" ")} />
-    </svg>
-    <span className={styles.legend}><span>Monthly</span><span className={styles.emaKey}>10 EMA</span>{bottomVolumeMonth && <span className={styles.volumeKey}>Bottom volume</span>}{!compact && levels && <><span className={styles.supportKey}>Base support</span><span className={styles.resistanceKey}>Base resistance</span></>}</span>
+    <span className={styles.plot}>
+      <span className={styles.legend}>
+        <span className={styles.candleKey}>Monthly candles</span><span className={styles.emaKey}>10 EMA</span>
+        {!compact && levels && <><span className={styles.supportKey}>Base support</span><span className={styles.resistanceKey}>Base resistance</span></>}
+        <span className={styles.highVolumeKey}>High volume</span><span className={styles.lowVolumeKey}>Low volume</span>
+      </span>
+      <svg viewBox={`0 0 ${width} ${priceHeight}`} role="img" aria-label={`${row.symbol} monthly candlesticks with 10 EMA`}>
+        {grid.map(level => <g key={level}>
+          <line x1="0" x2={right} y1={y(level)} y2={y(level)} className={styles.gridline} />
+          {!compact && <text x={right + 5} y={y(level) + 3}>{Math.round(level).toLocaleString("en-IN")}</text>}
+        </g>)}
+        {!compact && levels && [levels.support, levels.resistance].map((level, index) => <line key={index} className={index ? styles.resistance : styles.support}
+          x1={x(Math.max(0, baseIndex))} x2={right} y1={y(level)} y2={y(level)}>
+          <title>{index ? "Base resistance" : "Base support"} {price(level)}</title>
+        </line>)}
+        {bars.map((bar, i) => {
+          const color = bar.close >= bar.open ? "var(--positional-up)" : "var(--positional-down)";
+          return <g key={bar.month}>
+            {!compact && <title>{`${bar.month} · O ${price(bar.open)} · H ${price(bar.high)} · L ${price(bar.low)} · C ${price(bar.close)} · EMA ${bar.ema10 === undefined ? "—" : price(bar.ema10)} · Volume ${bar.volume.toLocaleString("en-IN")}`}</title>}
+            <line x1={x(i)} x2={x(i)} y1={y(bar.high)} y2={y(bar.low)} stroke={color} />
+            <rect x={x(i) - bodyWidth / 2} y={y(Math.max(bar.open, bar.close))} width={bodyWidth}
+              height={Math.max(1, Math.abs(y(bar.open) - y(bar.close)))} fill={color} />
+          </g>;
+        })}
+        <path className={styles.ema} d={bars.map((bar, i) => bar.ema10 === undefined ? "" :
+          `${i > 0 && bars[i - 1].ema10 !== undefined ? "L" : "M"}${x(i)},${y(bar.ema10)}`).join(" ")} />
+      </svg>
+      <EarningsMarkers events={events} history={row.candles} visible={bars} monthly candles interactive={!compact}
+        leftPaddingPct={6 / width * 100} rightPaddingPct={(width - right) / width * 100} />
+      <svg className={styles.volume} viewBox={`0 0 ${width} ${volumeHeight}`} role="img" aria-label="Monthly volume">
+        <line x1="6" x2={right} y1="1" y2="1" className={styles.gridline} />
+        {bars.map((bar, i) => {
+          const ratio = bar.volumeRatio;
+          const color = ratio !== undefined && ratio >= 1.5 ? "var(--positional-high-volume)"
+            : ratio !== undefined && ratio <= 0.3 ? "var(--positional-low-volume)"
+            : bar.close >= bar.open ? "var(--positional-up)" : "var(--positional-down)";
+          const barHeight = bar.volume / maxVolume * (volumeBottom - 5);
+          return <g key={bar.month}>
+            {!compact && <title>{`${bar.month} · ${bar.volume.toLocaleString("en-IN")} shares${ratio === undefined ? "" : ` · ${ratio.toFixed(2)}× prior six-month average`}`}</title>}
+            <rect x={x(i) - bodyWidth / 2} y={volumeBottom - barHeight} width={bodyWidth} height={barHeight} fill={color} rx="1" />
+            {i % labelStep === 0 && i < bars.length - 4 && <text x={x(i)} y={volumeHeight - 3} textAnchor={i === 0 ? "start" : "middle"}>{bar.month}</text>}
+          </g>;
+        })}
+        <text x={right} y={volumeHeight - 3} textAnchor="end">{bars.at(-1)?.month}</text>
+      </svg>
+    </span>
   </span>;
 }
 
-function Metrics({ row, capital }: { row: PositionalRow; capital: number | null }) {
+function PositionalSizingTile({ row, cash, capital, onCashChange }: {
+  row: PositionalRow; cash: string; capital: number | null; onCashChange: (value: string) => void;
+}) {
   const size = positionalAllocation(capital ?? 0, row.current.close);
+  return <div className={styles.sizing}>
+    <div className="entry-sizing-tile good">
+      <div>
+        <span>Flat 10% sizing</span>
+        <strong>{capital === null ? "—" : `${size.quantity.toLocaleString("en-IN")} qty`}</strong>
+        <small className="entry-value">{capital === null ? "Enter available capital" : price(size.value)}</small>
+      </div>
+      <div>
+        <span>Monthly close</span>
+        <b>{price(row.current.close)}</b>
+        {capital !== null && <small className="entry-value">Budget {price(size.budget)}</small>}
+      </div>
+    </div>
+    <label className={styles.cash}>Available capital (INR)
+      <input className="plain-input" type="number" min="0" value={cash} placeholder="Enter available cash" onChange={e => onCashChange(e.target.value)} />
+    </label>
+  </div>;
+}
+function Metrics({ row }: { row: PositionalRow }) {
   const metrics = [
     ["Monthly close", price(row.current.close)],
     ["10 EMA / distance", `${price(row.current.ema10!)} / ${percent(row.emaDistancePct)}`],
@@ -81,10 +122,6 @@ function Metrics({ row, capital }: { row: PositionalRow; capital: number | null 
     ["Close to base support", percent((1 - levels.support / row.current.close) * 100)],
   );
   if (row.breakoutAge) metrics.push(["Consecutive closes above resistance", String(row.breakoutAge)]);
-  if (capital !== null) metrics.push(
-    ["10% budget", price(size.budget)],
-    ["10% sizing at close", `${size.quantity} shares · ${price(size.value)}`],
-  );
   return <dl className={styles.metrics}>{metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 }
 export default function PositionalView() {
@@ -94,6 +131,7 @@ export default function PositionalView() {
   const [error, setError] = useState("");
   const [cash, setCash] = useState("");
   const [selected, setSelected] = useState<PositionalRow | null>(null);
+  const { results: earnings, unavailable: earningsUnavailable } = useEarnings(true);
   const dialog = useRef<HTMLDialogElement>(null);
   const capital = cash !== "" && Number.isFinite(Number(cash)) && Number(cash) >= 0 ? Number(cash) : null;
 
@@ -187,7 +225,7 @@ export default function PositionalView() {
         <button type="button" className={styles.open} aria-label={`Open ${row.symbol} monthly chart`} onClick={() => setSelected(row)}>
           <span className={styles.tileHeader}><strong>{row.symbol}</strong><span className={styles.stage}>{row.stage}</span></span>
           <small>{row.company}</small>
-          <MonthlyChart row={row} compact />
+          <MonthlyChart row={row} events={earnings[row.symbol.toUpperCase()]} compact />
         </button>
 
       </article>)}
@@ -212,14 +250,16 @@ export default function PositionalView() {
           <button className="secondary" onClick={() => dialog.current?.close()}>Close</button>
         </header>
         <div className={styles.popupBody}>
-          <MonthlyChart row={selected} />
-          <Metrics row={selected} capital={capital} />
-          <div className={styles.sizing}>
-            <label className={styles.cash}>Available capital (INR)
-              <input className="plain-input" type="number" min="0" value={cash} placeholder="Enter available cash" onChange={e => setCash(e.target.value)} />
-            </label>
-            <p>Position size uses 10% of available capital, rounded down to whole shares at the monthly close.</p>
+          <PositionalSizingTile row={selected} cash={cash} capital={capital} onCashChange={setCash} />
+          <div className={styles.chartShell}>
+            <div className={`chart-toolbar ${styles.chartToolbar}`}>
+              <div><p className="eyebrow">Monthly chart</p><span>10 EMA · Volume vs. the prior six completed months</span></div>
+              <a className="secondary compact tradingview-link" href={`https://in.tradingview.com/chart/?symbol=${encodeURIComponent(`NSE:${selected.symbol}`)}&interval=1M`} target="_blank" rel="noreferrer">↗ TradingView</a>
+            </div>
+            <MonthlyChart row={selected} events={earnings[selected.symbol.toUpperCase()]} />
           </div>
+          {earningsUnavailable && <p className={styles.chartNote}>NSE earnings markers are temporarily unavailable.</p>}
+          <Metrics row={selected} />
         </div>
       </>}
     </dialog>
