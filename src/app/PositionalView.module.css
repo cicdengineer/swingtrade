@@ -24,3 +24,12 @@
 .metrics dd { margin: 0.15rem 0 0; font-weight: 650; }
 .dialog { width: min(1000px, calc(100vw - 2rem)); max-height: 92dvh; padding: clamp(0.75rem, 3vw, 1.5rem); border: 1px solid #68748a; border-radius: 12px; color: inherit; background: var(--panel, #fff); overflow: auto; }
 .dialog::backdrop { background: rgb(13 20 33 / 65%); }
+
+.stages { display: flex; flex-wrap: wrap; gap: 0.65rem 1.25rem; margin: 0.8rem 0; border: 1px solid var(--line); }
+.controls .stages label { display: flex; align-items: center; }
+.stages input { flex: initial; }
+.thresholds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 0.8rem; }
+.controls .thresholds label { max-width: none; align-content: space-between; }
+.thresholds input { width: 100%; }
+.actions { display: flex; gap: 0.65rem; margin-top: 0.9rem; }
+.cash { display: grid; gap: 0.4rem; max-width: 18rem; }

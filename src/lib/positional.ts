@@ -48,60 +48,112 @@ export function monthlyPositionalCandles(daily: PositionalDaily[], currentMonth:
   return months;
 }
 
-export function findPositionalSetup(rows: PositionalCandle[]) {
-  const current = rows.at(-1);
-  if (!current?.ema10 || current.close <= current.ema10) return null;
+export const positionalStages = ["Forming", "Upcoming", "Already moved"] as const;
+export type PositionalStage = typeof positionalStages[number];
 
-  for (let breakoutAge = 2; breakoutAge >= 0; breakoutAge--) {
-    const baseEnd = rows.length - breakoutAge;
-    for (let baseMonths = 9; baseMonths >= 2; baseMonths--) {
-      const reclaimIndex = baseEnd - baseMonths - 1;
-      const reclaim = rows[reclaimIndex];
-      const before = rows[reclaimIndex - 1];
-      if (!before?.ema10 || !reclaim?.ema10 || before.close > before.ema10 || reclaim.close <= reclaim.ema10) continue;
+export const positionalThresholds = {
+  decline: { label: "Minimum 12-month decline (%)", min: 5, max: 80, step: 1, initial: 15 },
+  lowerCloses: { label: "Minimum lower monthly closes", min: 4, max: 11, step: 1, initial: 6 },
+  volume: { label: "Minimum bottom volume (× average)", min: 1, max: 5, step: 0.1, initial: 1.3 },
+  recovery: { label: "Maximum low-to-reclaim months", min: 1, max: 12, step: 1, initial: 6 },
+  minBase: { label: "Minimum base months", min: 1, max: 12, step: 1, initial: 2 },
+  maxBase: { label: "Maximum base months", min: 1, max: 18, step: 1, initial: 9 },
+  width: { label: "Maximum base width (%)", min: 5, max: 90, step: 1, initial: 40 },
+  drift: { label: "Maximum base drift (%)", min: 2, max: 50, step: 1, initial: 18 },
+  emaGap: { label: "Forming: maximum distance below 10 EMA (%)", min: 0, max: 40, step: 1, initial: 15 },
+  breakoutMonths: { label: "Already moved: months above resistance", min: 1, max: 12, step: 1, initial: 4 },
+};
 
-      const base = rows.slice(reclaimIndex + 1, baseEnd);
-      const support = Math.min(...base.map(row => row.low));
-      const resistance = Math.max(reclaim.high, ...base.map(row => row.high));
-      const widthPct = change(resistance, support);
-      const belowEma = base.filter(row => row.ema10 && row.close < row.ema10).length;
-      const driftPct = change(base.at(-1)!.close, base[0].close);
-      if (widthPct > 35 || Math.abs(driftPct) > 15 || belowEma > Math.floor(baseMonths / 3)) continue;
-      const afterBase = rows.slice(baseEnd);
-      if (breakoutAge && afterBase.some(row => row.close <= resistance)) continue;
+export type PositionalThreshold = keyof typeof positionalThresholds;
+export const positionalThresholdKeys = Object.keys(positionalThresholds) as PositionalThreshold[];
 
-      for (let bottomIndex = reclaimIndex; bottomIndex >= reclaimIndex - 6; bottomIndex--) {
-        const trendStart = bottomIndex - 11;
-        if (trendStart < 0) break;
-        const downtrend = rows.slice(trendStart, bottomIndex + 1);
-        const bottom = rows[bottomIndex];
-        if (monthNumber(current.month) - monthNumber(downtrend[0].month) !== rows.length - 1 - trendStart) continue;
-        if (rows.slice(trendStart, reclaimIndex + 1).some(row => row.low < bottom.low) || support <= bottom.low) continue;
+export function readPositionalThresholds(params = new URLSearchParams()) {
+  const values = {} as Record<PositionalThreshold, number>;
+  for (const key of positionalThresholdKeys) {
+    const { min, max, initial, step } = positionalThresholds[key];
+    const raw = params.get(key);
+    const numeric = raw?.trim() ? Number(raw) : NaN;
+    const value = Number.isFinite(numeric) ? Math.max(min, Math.min(max, numeric)) : initial;
+    values[key] = step === 1 ? Math.trunc(value) : value;
+  }
+  values.maxBase = Math.max(values.minBase, values.maxBase);
+  return values;
+}
 
-        const declinePct = -change(bottom.close, downtrend[0].close);
-        const lowerCloses = downtrend.filter((row, index) => index > 0 && row.close < downtrend[index - 1].close).length;
-        const earlyHigh = Math.max(...downtrend.slice(0, 4).map(row => row.high));
-        const lateHigh = Math.max(...downtrend.slice(-4).map(row => row.high));
-        if (declinePct < 20 || lowerCloses < 6 || lateHigh >= earlyHigh) continue;
+function findReversal(rows: PositionalCandle[], end: number, settings: ReturnType<typeof readPositionalThresholds>) {
+  for (let index = end; index >= end - settings.recovery; index--) {
+    const trendStart = index - 11;
+    if (trendStart < 0) break;
+    const trend = rows.slice(trendStart, index + 1);
+    const bottom = rows[index];
+    if (monthNumber(rows.at(-1)!.month) - monthNumber(trend[0].month) !== rows.length - 1 - trendStart) continue;
+    if (rows.slice(trendStart).some(bar => bar.low < bottom.low)) continue;
 
-        const bottomVolume = rows.slice(bottomIndex, reclaimIndex + 1)
-          .filter(row => row.low <= bottom.low * 1.15)
-          .sort((a, b) => (b.volumeRatio ?? 0) - (a.volumeRatio ?? 0))[0];
-        if (!bottomVolume?.volumeRatio || bottomVolume.volumeRatio < 1.5) continue;
+    const declinePct = -change(bottom.close, trend[0].close);
+    const lowerCloses = trend.filter((bar, i) => i > 0 && bar.close < trend[i - 1].close).length;
+    const earlyHigh = Math.max(...trend.slice(0, 4).map(bar => bar.high));
+    const lateHigh = Math.max(...trend.slice(-4).map(bar => bar.high));
+    if (declinePct < settings.decline || lowerCloses < settings.lowerCloses || lateHigh >= earlyHigh) continue;
 
-        const distancePct = change(current.close, resistance);
-        return {
-          current, bottom, bottomVolume, reclaim, baseStart: base[0].month, baseEnd: base.at(-1)!.month,
-          baseMonths, support, resistance, widthPct, declinePct, lowerCloses, distancePct,
-          emaDistancePct: change(current.close, current.ema10),
-          stage: breakoutAge ? "Monthly breakout" : distancePct >= -5 ? "Near breakout" : "Basing",
-        };
-      }
-    }
+    const bottomVolume = rows.slice(index, end + 1)
+      .filter(bar => bar.low <= bottom.low * 1.15)
+      .sort((a, b) => (b.volumeRatio ?? 0) - (a.volumeRatio ?? 0))[0];
+    if ((bottomVolume?.volumeRatio ?? 0) >= settings.volume) return { bottom, bottomVolume, declinePct, lowerCloses };
   }
   return null;
 }
 
+type PositionalLevels = {
+  baseStart: string; baseEnd: string; baseMonths: number; support: number; resistance: number;
+  widthPct: number; distancePct: number;
+};
+
+export function findPositionalSetup(rows: PositionalCandle[], settings = readPositionalThresholds()) {
+  const current = rows.at(-1);
+  if (!current?.ema10) return null;
+  const emaDistancePct = change(current.close, current.ema10);
+  const hasReclaimed = (index: number) => {
+    const bar = rows[index];
+    const before = rows[index - 1];
+    return Boolean(bar?.ema10 && before?.ema10 && before.close <= before.ema10 && bar.close > bar.ema10);
+  };
+
+  if (emaDistancePct > 0) {
+    for (let breakoutAge = Math.min(settings.breakoutMonths, rows.length); breakoutAge >= 0; breakoutAge--) {
+      const end = rows.length - breakoutAge;
+      for (let baseMonths = settings.maxBase; baseMonths >= settings.minBase; baseMonths--) {
+        const reclaimIndex = end - baseMonths - 1;
+        if (!hasReclaimed(reclaimIndex)) continue;
+        const reclaim = rows[reclaimIndex];
+        const base = rows.slice(reclaimIndex + 1, end);
+        const support = Math.min(...base.map(row => row.low));
+        const resistance = Math.max(reclaim.high, ...base.map(row => row.high));
+        const widthPct = change(resistance, support);
+        const belowEma = base.filter(row => row.ema10 && row.close < row.ema10).length;
+        const driftPct = change(base.at(-1)!.close, base[0].close);
+        if (widthPct > settings.width || Math.abs(driftPct) > settings.drift || belowEma > Math.floor(baseMonths / 3)) continue;
+        if (breakoutAge && rows.slice(end).some(row => row.close <= resistance)) continue;
+        const reversal = findReversal(rows, reclaimIndex, settings);
+        if (!reversal || support <= reversal.bottom.low) continue;
+
+        const stage: PositionalStage = breakoutAge ? "Already moved" : "Upcoming";
+        const levels: PositionalLevels = {
+          baseStart: base[0].month, baseEnd: base.at(-1)!.month, baseMonths, support, resistance, widthPct,
+          distancePct: change(current.close, resistance),
+        };
+        return { ...reversal, current, emaDistancePct, reclaim, levels, stage, breakoutAge };
+      }
+    }
+  }
+
+  if (emaDistancePct < -settings.emaGap) return null;
+  const reclaimIndex = rows.findLastIndex((_, i) => i >= rows.length - settings.maxBase - 1 && hasReclaimed(i));
+  if (reclaimIndex < 0 && emaDistancePct > 0) return null;
+  const reversal = findReversal(rows, reclaimIndex >= 0 ? reclaimIndex : rows.length - 1, settings);
+  if (!reversal || current.close <= reversal.bottom.close) return null;
+  const stage: PositionalStage = "Forming";
+  return { ...reversal, current, emaDistancePct, reclaim: reclaimIndex >= 0 ? rows[reclaimIndex] : undefined, levels: null, stage, breakoutAge: 0 };
+}
 export function positionalAllocation(capital: number, referencePrice: number) {
   const budget = Number.isFinite(capital) && capital > 0 ? capital / 10 : 0;
   const quantity = Number.isFinite(referencePrice) && referencePrice > 0 ? Math.floor(budget / referencePrice) : 0;

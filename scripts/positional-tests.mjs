@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { findPositionalSetup, monthlyPositionalCandles, positionalAllocation } from "../src/lib/positional.ts";
+import { findPositionalSetup, monthlyPositionalCandles, positionalAllocation, readPositionalThresholds } from "../src/lib/positional.ts";
 
 const closes = [
   ...Array.from({ length: 12 }, () => 155),
@@ -16,15 +16,27 @@ assert.equal(monthly.length, 27);
 assert.equal(monthly[9].ema10, 155);
 assert.equal(monthly[23].volumeRatio, 2);
 const base = findPositionalSetup(monthly);
-assert.equal(base.stage, "Near breakout");
-assert.equal(base.baseMonths, 2);
+assert.equal(base.stage, "Upcoming");
+assert.equal(base.levels.baseMonths, 2);
 assert.equal(base.reclaim.month, "2022-01");
-assert.equal(base.resistance, 124);
+assert.equal(base.levels.resistance, 124);
 
+const forming = findPositionalSetup(monthlyPositionalCandles(daily, "2022-02"));
+assert.equal(forming.stage, "Forming");
+assert.equal(forming.levels, null);
+assert.equal(forming.reclaim.month, "2022-01");
+const recovery = [...daily.slice(0, 24), { ...daily[24], open: 96, close: 103, high: 104, low: 95 }];
+const preReclaim = findPositionalSetup(monthlyPositionalCandles(recovery, "2022-02"));
+assert.equal(preReclaim.stage, "Forming");
+assert.equal(preReclaim.reclaim, undefined);
+assert.equal(findPositionalSetup(monthlyPositionalCandles(recovery, "2022-02"), readPositionalThresholds(new URLSearchParams("emaGap=0"))), null);
+const strict = readPositionalThresholds(new URLSearchParams("volume=2.5"));
+assert.equal(findPositionalSetup(monthly, strict), null);
+assert.equal(readPositionalThresholds(new URLSearchParams("minBase=30&maxBase=3")).maxBase, 12);
 const breakout = findPositionalSetup(monthlyPositionalCandles(daily, "2022-07"));
-assert.equal(breakout.stage, "Monthly breakout");
-assert.equal(breakout.resistance, 124);
-assert.equal(breakout.baseMonths, 3);
+assert.equal(breakout.stage, "Already moved");
+assert.equal(breakout.levels.resistance, 124);
+assert.equal(breakout.levels.baseMonths, 3);
 assert.equal(findPositionalSetup(monthlyPositionalCandles(daily.filter((_, index) => index !== 24), "2022-07")), null);
 assert.equal(findPositionalSetup(monthlyPositionalCandles(daily.map(row => ({ ...row, volume: 100 })), "2022-07")), null);
 
