@@ -51,6 +51,15 @@ export function monthlyPositionalCandles(daily: PositionalDaily[], currentMonth:
 export const positionalStages = ["Forming", "Upcoming", "Already moved"] as const;
 export type PositionalStage = typeof positionalStages[number];
 
+export const positionalFilters = {
+  aboveEma: "Above 10 EMA",
+  climaxVolume: "Climax Volume",
+  nearEma: "Within 5% of 10 EMA",
+  risingEma: "Rising 10 EMA",
+};
+export type PositionalFilter = keyof typeof positionalFilters;
+export const positionalFilterKeys = Object.keys(positionalFilters) as PositionalFilter[];
+
 export const positionalThresholds = {
   decline: { label: "Minimum 12-month decline (%)", min: 5, max: 80, step: 1, initial: 15 },
   lowerCloses: { label: "Minimum lower monthly closes", min: 4, max: 11, step: 1, initial: 6 },
@@ -80,7 +89,42 @@ export function readPositionalThresholds(params = new URLSearchParams()) {
   return values;
 }
 
-function findReversal(rows: PositionalCandle[], end: number, settings: ReturnType<typeof readPositionalThresholds>) {
+type Thresholds = ReturnType<typeof readPositionalThresholds>;
+
+function downtrendStats(trend: PositionalCandle[], settings: Thresholds) {
+  if (trend.length !== 12 || monthNumber(trend[11].month) - monthNumber(trend[0].month) !== 11) return null;
+  const declinePct = -change(trend[11].close, trend[0].close);
+  const lowerCloses = trend.filter((bar, i) => i > 0 && bar.close < trend[i - 1].close).length;
+  const earlyHigh = Math.max(...trend.slice(0, 4).map(bar => bar.high));
+  const lateHigh = Math.max(...trend.slice(-4).map(bar => bar.high));
+  return declinePct >= settings.decline && lowerCloses >= settings.lowerCloses && lateHigh < earlyHigh
+    ? { declinePct, lowerCloses }
+    : null;
+}
+
+function strongestBottomVolume(bars: PositionalCandle[], bottom: PositionalCandle) {
+  let strongest: PositionalCandle | undefined;
+  for (const bar of bars) {
+    if (bar.low <= bottom.low * 1.15 && bar.volumeRatio !== undefined &&
+        (!strongest || bar.volumeRatio > strongest.volumeRatio!)) strongest = bar;
+  }
+  return strongest;
+}
+
+export function findCleanDowntrend(rows: PositionalCandle[], settings = readPositionalThresholds()) {
+  const trend = rows.slice(-12);
+  const stats = downtrendStats(trend, settings);
+  const current = trend.at(-1);
+  if (!stats || !current?.ema10) return null;
+  const bottom = trend.reduce((lowest, bar) => bar.low <= lowest.low ? bar : lowest);
+  const bottomVolume = strongestBottomVolume(trend.slice(-(settings.recovery + 1)), bottom);
+  return {
+    ...stats, current, bottom, bottomVolume, emaDistancePct: change(current.close, current.ema10),
+    reclaim: undefined, levels: null, breakoutAge: 0, stage: "Clean downtrend" as const,
+  };
+}
+
+function findReversal(rows: PositionalCandle[], end: number, settings: Thresholds) {
   for (let index = end; index >= end - settings.recovery; index--) {
     const trendStart = index - 11;
     if (trendStart < 0) break;
@@ -89,20 +133,15 @@ function findReversal(rows: PositionalCandle[], end: number, settings: ReturnTyp
     if (monthNumber(rows.at(-1)!.month) - monthNumber(trend[0].month) !== rows.length - 1 - trendStart) continue;
     if (rows.slice(trendStart).some(bar => bar.low < bottom.low)) continue;
 
-    const declinePct = -change(bottom.close, trend[0].close);
-    const lowerCloses = trend.filter((bar, i) => i > 0 && bar.close < trend[i - 1].close).length;
-    const earlyHigh = Math.max(...trend.slice(0, 4).map(bar => bar.high));
-    const lateHigh = Math.max(...trend.slice(-4).map(bar => bar.high));
-    if (declinePct < settings.decline || lowerCloses < settings.lowerCloses || lateHigh >= earlyHigh) continue;
-
-    const bottomVolume = rows.slice(index, end + 1)
-      .filter(bar => bar.low <= bottom.low * 1.15)
-      .sort((a, b) => (b.volumeRatio ?? 0) - (a.volumeRatio ?? 0))[0];
-    if ((bottomVolume?.volumeRatio ?? 0) >= settings.volume) return { bottom, bottomVolume, declinePct, lowerCloses };
+    const stats = downtrendStats(trend, settings);
+    if (!stats) continue;
+    const bottomVolume = strongestBottomVolume(rows.slice(index, end + 1), bottom);
+    if (bottomVolume?.volumeRatio !== undefined && bottomVolume.volumeRatio >= settings.volume) {
+      return { ...stats, bottom, bottomVolume };
+    }
   }
   return null;
 }
-
 type PositionalLevels = {
   baseStart: string; baseEnd: string; baseMonths: number; support: number; resistance: number;
   widthPct: number; distancePct: number;
@@ -160,11 +199,32 @@ export function positionalAllocation(capital: number, referencePrice: number) {
   return { budget, quantity, value: quantity ? quantity * referencePrice : 0 };
 }
 
-export type PositionalRow = NonNullable<ReturnType<typeof findPositionalSetup>> & {
+type PositionalMatch = NonNullable<ReturnType<typeof findPositionalSetup> | ReturnType<typeof findCleanDowntrend>>;
+
+export function scanPositionalStock(rows: PositionalCandle[], params: URLSearchParams, thresholds = readPositionalThresholds(params)) {
+  const requested = params.get("stages")?.split(",") ?? positionalStages;
+  const stages = positionalStages.filter(stage => requested.includes(stage));
+  const clean = params.get("clean") === "1" ? findCleanDowntrend(rows, thresholds) : null;
+  const setup = stages.length ? findPositionalSetup(rows, thresholds) : null;
+  const match = setup && stages.includes(setup.stage) ? setup : clean;
+  if (!match) return null;
+
+  const filters: Record<PositionalFilter, boolean> = {
+    aboveEma: match.emaDistancePct > 0,
+    climaxVolume: (match.bottomVolume?.volumeRatio ?? 0) >= thresholds.volume,
+    nearEma: Math.abs(match.emaDistancePct) <= 5,
+    risingEma: match.current.ema10! > (rows.at(-2)?.ema10 ?? Infinity),
+  };
+  if (positionalFilterKeys.some(key => params.get(key) === "1" && !filters[key])) return null;
+  return { ...match, cleanDowntrend: Boolean(clean) };
+}
+
+export type PositionalRow = PositionalMatch & {
   securityId: string;
   symbol: string;
   company: string;
   candles: PositionalCandle[];
+  cleanDowntrend: boolean;
 };
 
 export type PositionalScan = { month: string; latestDate?: string; screened: number; total: number; rows: PositionalRow[] };

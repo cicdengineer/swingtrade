@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { readMarketDataBatch, readDailyPricesForWatchlist } from "@/lib/localDatabase";
-import { findPositionalSetup, monthlyPositionalCandles, positionalStages, readPositionalThresholds, type PositionalRow, type PositionalScan } from "@/lib/positional";
+import { monthlyPositionalCandles, positionalStages, readPositionalThresholds, scanPositionalStock, type PositionalRow, type PositionalScan } from "@/lib/positional";
 import type { DailyPriceRecord } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -9,8 +9,6 @@ export async function GET(request: Request) {
   try {
     const params = new URL(request.url).searchParams;
     const thresholds = readPositionalThresholds(params);
-    const requestedStages = params.get("stages")?.split(",") ?? positionalStages;
-    const stages = positionalStages.filter(stage => requestedStages.includes(stage));
     const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit" })
       .formatToParts(new Date());
     const year = Number(parts.find(part => part.type === "year")!.value);
@@ -38,11 +36,12 @@ export async function GET(request: Request) {
       const candles = monthlyPositionalCandles(series, currentMonth);
       if (!latestDate || latestDate.slice(0, 7) !== completedMonth || candles.at(-1)?.trade_date !== latestDate) continue;
       screened++;
-      const setup = findPositionalSetup(candles, thresholds);
+      const setup = scanPositionalStock(candles, params, thresholds);
       const member = members.get(id)!;
-      if (setup && stages.includes(setup.stage)) rows.push({ ...setup, securityId: id, symbol: member.symbol, company: member.company_name, candles: candles.slice(-60) });
+      if (setup) rows.push({ ...setup, securityId: id, symbol: member.symbol, company: member.company_name, candles: candles.slice(-60) });
     }
-    rows.sort((a, b) => positionalStages.indexOf(a.stage) - positionalStages.indexOf(b.stage) ||
+    const stageOrder = ["Clean downtrend", ...positionalStages];
+    rows.sort((a, b) => stageOrder.indexOf(a.stage) - stageOrder.indexOf(b.stage) ||
       Math.abs(a.levels?.distancePct ?? a.emaDistancePct) - Math.abs(b.levels?.distancePct ?? b.emaDistancePct) ||
       a.symbol.localeCompare(b.symbol));
     const result: PositionalScan = { month: completedMonth, latestDate, screened, total: members.size, rows };

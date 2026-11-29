@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { findPositionalSetup, monthlyPositionalCandles, positionalAllocation, readPositionalThresholds } from "../src/lib/positional.ts";
+import { findPositionalSetup, monthlyPositionalCandles, positionalAllocation, readPositionalThresholds, scanPositionalStock } from "../src/lib/positional.ts";
 
 const closes = [
   ...Array.from({ length: 12 }, () => 155),
@@ -46,4 +46,22 @@ const [aggregated] = monthlyPositionalCandles([daily[0], provisional, daily[1], 
 assert.deepEqual(aggregated, { ...daily[0], month: "2020-01", open: 151, high: 159, low: 145, volume: 350 });
 assert.deepEqual(positionalAllocation(100_000, 333), { budget: 10_000, quantity: 30, value: 9_990 });
 assert.deepEqual(positionalAllocation(100_000, 0), { budget: 10_000, quantity: 0, value: 0 });
-console.log("Positional aggregation, basing, breakout, rejection, and allocation checks passed.");
+const cleanOnly = new URLSearchParams("clean=1&stages=");
+const downtrend = monthlyPositionalCandles(daily, "2022-01");
+const cleanBelowEma = scanPositionalStock(downtrend, cleanOnly);
+assert.equal(cleanBelowEma.stage, "Clean downtrend");
+assert.ok(cleanBelowEma.emaDistancePct < 0);
+assert.equal(scanPositionalStock(downtrend, new URLSearchParams("clean=1&stages=&aboveEma=1")), null);
+assert.equal(scanPositionalStock(downtrend, new URLSearchParams("clean=1&stages=&climaxVolume=1")).stage, "Clean downtrend");
+const normalVolume = monthlyPositionalCandles(daily.map(bar => ({ ...bar, volume: 100 })), "2022-01");
+assert.equal(scanPositionalStock(normalVolume, cleanOnly).stage, "Clean downtrend");
+assert.equal(scanPositionalStock(normalVolume, new URLSearchParams("clean=1&stages=&climaxVolume=1")), null);
+const cleanAboveEma = scanPositionalStock(monthlyPositionalCandles(daily, "2022-02"),
+  new URLSearchParams("clean=1&stages=&aboveEma=1"));
+assert.equal(cleanAboveEma.stage, "Clean downtrend");
+assert.ok(cleanAboveEma.emaDistancePct > 0);
+assert.equal(scanPositionalStock(downtrend.slice(-11), cleanOnly), null);
+assert.equal(scanPositionalStock(downtrend.filter((_, i) => i !== 19), cleanOnly), null);
+assert.equal(scanPositionalStock(monthly, new URLSearchParams("stages=Upcoming")).stage, "Upcoming");
+assert.equal(scanPositionalStock(monthly, new URLSearchParams("stages=Already+moved")), null);
+console.log("Positional aggregation, stages, clean downtrends, scan filters, and allocation checks passed.");

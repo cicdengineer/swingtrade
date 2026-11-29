@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { positionalAllocation, positionalStages, positionalThresholdKeys, positionalThresholds, type PositionalRow, type PositionalScan } from "@/lib/positional";
+import { positionalAllocation, positionalFilterKeys, positionalFilters, positionalStages, positionalThresholdKeys, positionalThresholds, type PositionalRow, type PositionalScan } from "@/lib/positional";
 import styles from "./PositionalView.module.css";
 
 const price = (value: number) => value.toLocaleString("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 });
@@ -9,10 +9,10 @@ const percent = (value: number) => `${value.toFixed(1)}%`;
 
 function MonthlyChart({ row, compact = false }: { row: PositionalRow; compact?: boolean }) {
   const bars = compact ? row.candles.slice(-30) : row.candles;
-  const width = compact ? 340 : 940;
-  const height = compact ? 165 : 370;
+  const width = compact ? 340 : 1100;
+  const height = compact ? 165 : 475;
   const right = width - (compact ? 6 : 68);
-  const priceBottom = height - (compact ? 47 : 84);
+  const priceBottom = height - (compact ? 47 : 102);
   const volumeBottom = height - 23;
   const gap = (right - 6) / bars.length;
   const x = (index: number) => 6 + (index + 0.5) * gap;
@@ -25,8 +25,9 @@ function MonthlyChart({ row, compact = false }: { row: PositionalRow; compact?: 
   const baseIndex = bars.findIndex(bar => bar.month === levels?.baseStart);
   const grid = Array.from({ length: 4 }, (_, i) => low + (high - low) * i / 3);
   const labelStep = compact ? 6 : 12;
+  const bottomVolumeMonth = row.bottomVolume?.month;
 
-  return <span className={styles.chart}>
+  return <span className={`${styles.chart}${compact ? "" : ` ${styles.expandedChart}`}`}>
     <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${row.symbol} monthly candlesticks with 10 EMA and volume`}>
       {grid.map(level => <g key={level}>
         <line x1="0" x2={right} y1={y(level)} y2={y(level)} className={styles.gridline} />
@@ -37,7 +38,7 @@ function MonthlyChart({ row, compact = false }: { row: PositionalRow; compact?: 
         <title>{index ? "Base resistance" : "Base support"} {price(level)}</title>
       </line>)}
       {bars.map((bar, i) => {
-        const color = bar.close >= bar.open ? "#11977e" : "#df5261";
+        const color = bar.close >= bar.open ? "#10b495" : "#f35b75";
         const volumeHeight = bar.volume / maxVolume * (volumeBottom - priceBottom - 8);
         const bodyWidth = Math.max(1, gap * 0.62);
         return <g key={bar.month}>
@@ -46,7 +47,7 @@ function MonthlyChart({ row, compact = false }: { row: PositionalRow; compact?: 
           <rect x={x(i) - bodyWidth / 2} y={y(Math.max(bar.open, bar.close))} width={bodyWidth}
             height={Math.max(1, Math.abs(y(bar.open) - y(bar.close)))} fill={color} />
           <rect x={x(i) - bodyWidth / 2} y={volumeBottom - volumeHeight} width={bodyWidth} height={volumeHeight}
-            fill={bar.month === row.bottomVolume.month ? "#5586e8" : color} opacity={bar.month === row.bottomVolume.month ? 1 : 0.55} />
+            fill={bar.month === bottomVolumeMonth ? "#9670fa" : color} opacity={bar.month === bottomVolumeMonth ? 1 : 0.6} />
           {i % labelStep === 0 && i < bars.length - 4 && <text x={x(i)} y={height - 7} textAnchor={i === 0 ? "start" : "middle"}>{bar.month}</text>}
         </g>;
       })}
@@ -54,7 +55,7 @@ function MonthlyChart({ row, compact = false }: { row: PositionalRow; compact?: 
       <path className={styles.ema} d={bars.map((bar, i) => bar.ema10 === undefined ? "" :
         `${i > 0 && bars[i - 1].ema10 !== undefined ? "L" : "M"}${x(i)},${y(bar.ema10)}`).join(" ")} />
     </svg>
-    <span className={styles.legend}><span>Monthly</span><span className={styles.emaKey}>10 EMA</span><span className={styles.volumeKey}>Bottom volume</span></span>
+    <span className={styles.legend}><span>Monthly</span><span className={styles.emaKey}>10 EMA</span>{bottomVolumeMonth && <span className={styles.volumeKey}>Bottom volume</span>}{!compact && levels && <><span className={styles.supportKey}>Base support</span><span className={styles.resistanceKey}>Base resistance</span></>}</span>
   </span>;
 }
 
@@ -64,11 +65,11 @@ function Metrics({ row, capital }: { row: PositionalRow; capital: number | null 
     ["Monthly close", price(row.current.close)],
     ["10 EMA / distance", `${price(row.current.ema10!)} / ${percent(row.emaDistancePct)}`],
     ["12-month decline", `−${percent(row.declinePct)} · ${row.lowerCloses}/11 lower closes`],
-    ["Reversal low", `${price(row.bottom.low)} · ${row.bottom.month}`],
-    ["Bottom volume", `${row.bottomVolume.volumeRatio!.toFixed(2)}× · ${row.bottomVolume.month}`],
-    ["10 EMA reclaimed", row.reclaim?.month ?? "Awaiting reclaim"],
+    [row.stage === "Clean downtrend" ? "12-month low" : "Reversal low", `${price(row.bottom.low)} · ${row.bottom.month}`],
+    ["Bottom volume", row.bottomVolume ? `${row.bottomVolume.volumeRatio!.toFixed(2)}× · ${row.bottomVolume.month}` : "—"],
   ];
   const levels = row.levels;
+  if (row.stage !== "Clean downtrend") metrics.push(["10 EMA reclaimed", row.reclaim?.month ?? "Awaiting reclaim"]);
   if (levels) metrics.push(
     ["Base", `${levels.baseMonths} mo · ${percent(levels.widthPct)} wide`],
     ["Base period", `${levels.baseStart} to ${levels.baseEnd}`],
@@ -122,8 +123,9 @@ export default function PositionalView() {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const stages = form.getAll("stage");
-    if (!stages.length) {
-      setError("Select at least one setup stage.");
+    const clean = form.has("clean");
+    if (!stages.length && !clean) {
+      setError("Select Clean Stocks or at least one setup stage.");
       return;
     }
     if (Number(form.get("minBase")) > Number(form.get("maxBase"))) {
@@ -131,6 +133,8 @@ export default function PositionalView() {
       return;
     }
     const query = new URLSearchParams({ stages: stages.join(",") });
+    if (clean) query.set("clean", "1");
+    for (const key of positionalFilterKeys) if (form.has(key)) query.set(key, "1");
     for (const key of positionalThresholdKeys) query.set(key, String(form.get(key) ?? ""));
     setRequest({ query: query.toString() });
   }
@@ -144,10 +148,16 @@ export default function PositionalView() {
       <summary>Scan settings</summary>
       <form id="positional-settings" onSubmit={runScan}>
         <fieldset className={styles.stages}>
-          <legend>Setup stages</legend>
+          <legend>Include stocks by pattern</legend>
+          <label><input name="clean" type="checkbox" />Clean Stocks</label>
           {positionalStages.map(stage => <label key={stage}><input name="stage" type="checkbox" value={stage} defaultChecked />{stage}</label>)}
         </fieldset>
-        <p>Forming is recovering toward the 10 EMA or building a base after reclaim. Upcoming has a qualifying base. Already moved has closed above base resistance.</p>
+        <p>Clean Stocks includes qualifying downtrends over the latest 12 completed months at any distance from the 10 EMA. Select Clean Stocks alone for just those downtrends, or combine it with the setup stages.</p>
+        <fieldset className={styles.stages}>
+          <legend>Require selected conditions</legend>
+          {positionalFilterKeys.map(key => <label key={key}><input name={key} type="checkbox" />{positionalFilters[key]}</label>)}
+        </fieldset>
+        <p>Climax Volume uses the minimum bottom-volume multiple below. Each checked condition must pass.</p>
         <div className={styles.thresholds}>
           {positionalThresholdKeys.map(key => {
             const { label, min, max, step, initial } = positionalThresholds[key];
@@ -167,25 +177,42 @@ export default function PositionalView() {
     <div className={styles.tiles}>
       {scan?.rows.map(row => <article className={`panel ${styles.tile}`} key={row.securityId}>
         <button type="button" className={styles.open} aria-label={`Open ${row.symbol} monthly chart`} onClick={() => setSelected(row)}>
-          <span className={styles.tileHeader}><strong>{row.symbol}</strong><span>{row.stage}</span></span>
+          <span className={styles.tileHeader}><strong>{row.symbol}</strong><span className={styles.stage}>{row.stage}</span></span>
           <small>{row.company}</small>
           <MonthlyChart row={row} compact />
         </button>
 
       </article>)}
     </div>
-    <dialog ref={dialog} className={styles.dialog} aria-labelledby="positional-chart-title" onClose={() => setSelected(null)}>
+    <dialog ref={dialog} className={styles.dialog} aria-labelledby="positional-chart-title" onClose={() => setSelected(null)} onClick={event => {
+      if (event.target !== event.currentTarget) return;
+      const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+      if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) {
+        event.currentTarget.close();
+      }
+    }}>
       {selected && <>
-        <header className={styles.tileHeader}>
-          <div><h2 id="positional-chart-title">{selected.symbol} · {selected.company}</h2><small>{selected.stage} · {selected.current.month} close</small></div>
+        <header className={styles.popupHeader}>
+          <div>
+            <h2 id="positional-chart-title">{selected.symbol} <small>{selected.company}</small></h2>
+            <div className={styles.popupTags}>
+              <span className={styles.stage}>{selected.stage}</span>
+              {selected.cleanDowntrend && selected.stage !== "Clean downtrend" && <span className={styles.stage}>Clean downtrend</span>}
+              <span>{selected.current.month} · Monthly close</span>
+            </div>
+          </div>
           <button className="secondary" onClick={() => dialog.current?.close()}>Close</button>
         </header>
-        <MonthlyChart row={selected} />
-        <label className={styles.cash}>Available capital (INR)
-          <input className="plain-input" type="number" min="0" value={cash} placeholder="Enter available cash" onChange={e => setCash(e.target.value)} />
-        </label>
-        <Metrics row={selected} capital={capital} />
-        <p>Position size uses 10% of available capital, rounded down to whole shares at the monthly close.</p>
+        <div className={styles.popupBody}>
+          <MonthlyChart row={selected} />
+          <Metrics row={selected} capital={capital} />
+          <div className={styles.sizing}>
+            <label className={styles.cash}>Available capital (INR)
+              <input className="plain-input" type="number" min="0" value={cash} placeholder="Enter available cash" onChange={e => setCash(e.target.value)} />
+            </label>
+            <p>Position size uses 10% of available capital, rounded down to whole shares at the monthly close.</p>
+          </div>
+        </div>
       </>}
     </dialog>
   </section>;
