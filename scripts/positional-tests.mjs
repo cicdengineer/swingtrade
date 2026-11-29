@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { findPositionalSetup, monthlyPositionalCandles, positionalAllocation, readPositionalThresholds, scanPositionalStock } from "../src/lib/positional.ts";
 
 const closes = [
-  ...Array.from({ length: 12 }, () => 155),
+  ...Array.from({ length: 12 }, (_, i) => 166 - i),
   150, 145, 143, 139, 133, 128, 122, 120, 113, 105, 97, 82,
   121, 120, 122, 121, 134, 135,
 ];
@@ -13,10 +13,12 @@ const daily = closes.map((close, i) => ({
 
 const monthly = monthlyPositionalCandles(daily, "2022-04");
 assert.equal(monthly.length, 27);
-assert.equal(monthly[9].ema10, 155);
+assert.equal(monthly[9].ema10, 161.5);
 assert.equal(monthly[23].volumeRatio, 2);
 const base = findPositionalSetup(monthly);
 assert.equal(base.stage, "Upcoming");
+assert.equal(base.trendMonths, 24);
+assert.equal(base.trendStartMonth, "2020-01");
 assert.equal(base.levels.baseMonths, 2);
 assert.equal(base.reclaim.month, "2022-01");
 assert.equal(base.levels.resistance, 124);
@@ -40,10 +42,10 @@ assert.equal(breakout.levels.baseMonths, 3);
 assert.equal(findPositionalSetup(monthlyPositionalCandles(daily.filter((_, index) => index !== 24), "2022-07")), null);
 assert.equal(findPositionalSetup(monthlyPositionalCandles(daily.map(row => ({ ...row, volume: 100 })), "2022-07")), null);
 
-const first = { ...daily[0], trade_date: "2020-01-02", open: 151, high: 159, low: 145, volume: 250 };
+const first = { ...daily[0], trade_date: "2020-01-02", open: 151, high: 179, low: 145, volume: 250 };
 const provisional = { ...daily[0], trade_date: "2020-01-30", close: 1000, volume: 9999, is_provisional: true };
 const [aggregated] = monthlyPositionalCandles([daily[0], provisional, daily[1], first], "2020-02");
-assert.deepEqual(aggregated, { ...daily[0], month: "2020-01", open: 151, high: 159, low: 145, volume: 350 });
+assert.deepEqual(aggregated, { ...daily[0], month: "2020-01", open: 151, high: 179, low: 145, volume: 350 });
 assert.deepEqual(positionalAllocation(100_000, 333), { budget: 10_000, quantity: 30, value: 9_990 });
 assert.deepEqual(positionalAllocation(100_000, 0), { budget: 10_000, quantity: 0, value: 0 });
 const cleanOnly = new URLSearchParams("clean=1&stages=");
@@ -60,8 +62,32 @@ const cleanAboveEma = scanPositionalStock(monthlyPositionalCandles(daily, "2022-
   new URLSearchParams("clean=1&stages=&aboveEma=1"));
 assert.equal(cleanAboveEma.stage, "Clean downtrend");
 assert.ok(cleanAboveEma.emaDistancePct > 0);
-assert.equal(scanPositionalStock(downtrend.slice(-11), cleanOnly), null);
+assert.equal(scanPositionalStock(downtrend.slice(-23), cleanOnly), null);
 assert.equal(scanPositionalStock(downtrend.filter((_, i) => i !== 19), cleanOnly), null);
 assert.equal(scanPositionalStock(monthly, new URLSearchParams("stages=Upcoming")).stage, "Upcoming");
 assert.equal(scanPositionalStock(monthly, new URLSearchParams("stages=Already+moved")), null);
-console.log("Positional aggregation, stages, clean downtrends, scan filters, and allocation checks passed.");
+const oneYear = readPositionalThresholds(new URLSearchParams("trendYears=1"));
+const threeYears = readPositionalThresholds(new URLSearchParams("trendYears=3"));
+assert.equal(findPositionalSetup(monthly.slice(-15), oneYear).trendMonths, 12);
+assert.equal(findPositionalSetup(monthly.slice(-15)), null);
+assert.equal(findPositionalSetup(monthly, threeYears), null);
+assert.equal(readPositionalThresholds(new URLSearchParams("trendYears=4")).trendMonths, 24);
+
+const lateSelloff = daily.map((bar, i) => i >= 6 && i < 12
+  ? { ...bar, open: bar.open + 20, high: bar.high + 20, low: bar.low + 20, close: bar.close + 20 }
+  : bar);
+assert.equal(scanPositionalStock(monthlyPositionalCandles(lateSelloff, "2022-01"), cleanOnly), null);
+assert.equal(findPositionalSetup(monthlyPositionalCandles(lateSelloff, "2022-07")), null);
+
+const longHistory = [
+  ...Array.from({ length: 12 }, (_, i) => {
+    const close = 190 - i;
+    return { ...daily[0], trade_date: date(i), open: close - 1, close, high: close + 2, low: close - 2 };
+  }),
+  ...daily.map((bar, i) => ({ ...bar, trade_date: date(i + 12) })),
+];
+const longClean = scanPositionalStock(monthlyPositionalCandles(longHistory, "2023-01"),
+  new URLSearchParams("clean=1&stages=&trendYears=3"));
+assert.equal(longClean.trendMonths, 36);
+assert.equal(findPositionalSetup(monthlyPositionalCandles(longHistory, "2023-07"), threeYears).stage, "Already moved");
+console.log("Positional aggregation, 1–3 year downtrends, stages, scan filters, and allocation checks passed.");

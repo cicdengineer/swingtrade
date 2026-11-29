@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { positionalAllocation, positionalFilterKeys, positionalFilters, positionalStages, positionalThresholdKeys, positionalThresholds, type PositionalRow, type PositionalScan } from "@/lib/positional";
+import { defaultPositionalTrendYears, positionalAllocation, positionalFilterKeys, positionalFilters, positionalStages, positionalThresholdKeys, positionalThresholds, positionalTrendYears, type PositionalRow, type PositionalScan } from "@/lib/positional";
 import styles from "./PositionalView.module.css";
 
 const price = (value: number) => value.toLocaleString("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 });
 const percent = (value: number) => `${value.toFixed(1)}%`;
 
 function MonthlyChart({ row, compact = false }: { row: PositionalRow; compact?: boolean }) {
-  const bars = compact ? row.candles.slice(-30) : row.candles;
+  const trendStart = row.candles.findIndex(bar => bar.month === row.trendStartMonth);
+  const tileStart = Math.min(Math.max(0, row.candles.length - 30), Math.max(0, trendStart));
+  const bars = compact ? row.candles.slice(tileStart) : row.candles;
   const width = compact ? 340 : 1100;
   const height = compact ? 165 : 475;
   const right = width - (compact ? 6 : 68);
@@ -24,7 +26,7 @@ function MonthlyChart({ row, compact = false }: { row: PositionalRow; compact?: 
   const levels = row.levels;
   const baseIndex = bars.findIndex(bar => bar.month === levels?.baseStart);
   const grid = Array.from({ length: 4 }, (_, i) => low + (high - low) * i / 3);
-  const labelStep = compact ? 6 : 12;
+  const labelStep = compact ? Math.max(6, Math.ceil(bars.length / 5)) : 12;
   const bottomVolumeMonth = row.bottomVolume?.month;
 
   return <span className={`${styles.chart}${compact ? "" : ` ${styles.expandedChart}`}`}>
@@ -64,8 +66,8 @@ function Metrics({ row, capital }: { row: PositionalRow; capital: number | null 
   const metrics = [
     ["Monthly close", price(row.current.close)],
     ["10 EMA / distance", `${price(row.current.ema10!)} / ${percent(row.emaDistancePct)}`],
-    ["12-month decline", `−${percent(row.declinePct)} · ${row.lowerCloses}/11 lower closes`],
-    [row.stage === "Clean downtrend" ? "12-month low" : "Reversal low", `${price(row.bottom.low)} · ${row.bottom.month}`],
+    [`${row.trendMonths}-month decline`, `−${percent(row.declinePct)} · ${row.lowerCloses}/${row.trendMonths - 1} lower closes`],
+    [row.stage === "Clean downtrend" ? `${row.trendMonths}-month low` : "Reversal low", `${price(row.bottom.low)} · ${row.bottom.month}`],
     ["Bottom volume", row.bottomVolume ? `${row.bottomVolume.volumeRatio!.toFixed(2)}× · ${row.bottomVolume.month}` : "—"],
   ];
   const levels = row.levels;
@@ -135,6 +137,7 @@ export default function PositionalView() {
     const query = new URLSearchParams({ stages: stages.join(",") });
     if (clean) query.set("clean", "1");
     for (const key of positionalFilterKeys) if (form.has(key)) query.set(key, "1");
+    query.set("trendYears", String(form.get("trendYears")));
     for (const key of positionalThresholdKeys) query.set(key, String(form.get(key) ?? ""));
     setRequest({ query: query.toString() });
   }
@@ -152,13 +155,18 @@ export default function PositionalView() {
           <label><input name="clean" type="checkbox" />Clean Stocks</label>
           {positionalStages.map(stage => <label key={stage}><input name="stage" type="checkbox" value={stage} defaultChecked />{stage}</label>)}
         </fieldset>
-        <p>Clean Stocks includes qualifying downtrends over the latest 12 completed months at any distance from the 10 EMA. Select Clean Stocks alone for just those downtrends, or combine it with the setup stages.</p>
+        <p>The lookback applies to every pattern. Clean Stocks measures through the latest completed month, and setup stages measure into the reversal low. Each of four equal periods must have a lower average close than the one before it.</p>
         <fieldset className={styles.stages}>
           <legend>Require selected conditions</legend>
           {positionalFilterKeys.map(key => <label key={key}><input name={key} type="checkbox" />{positionalFilters[key]}</label>)}
         </fieldset>
         <p>Climax Volume uses the minimum bottom-volume multiple below. Each checked condition must pass.</p>
         <div className={styles.thresholds}>
+          <label>Downtrend lookback
+            <select className="plain-input" name="trendYears" defaultValue={defaultPositionalTrendYears}>
+              {positionalTrendYears.map(years => <option key={years} value={years}>{years === 1 ? "1 year" : `${years} years`}</option>)}
+            </select>
+          </label>
           {positionalThresholdKeys.map(key => {
             const { label, min, max, step, initial } = positionalThresholds[key];
             return <label key={key}>{label}<input className="plain-input" name={key} type="number" min={min} max={max} step={step} defaultValue={initial} required /></label>;

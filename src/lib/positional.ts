@@ -60,9 +60,12 @@ export const positionalFilters = {
 export type PositionalFilter = keyof typeof positionalFilters;
 export const positionalFilterKeys = Object.keys(positionalFilters) as PositionalFilter[];
 
+export const positionalTrendYears = [1, 2, 3] as const;
+export const defaultPositionalTrendYears = 2;
+
 export const positionalThresholds = {
-  decline: { label: "Minimum 12-month decline (%)", min: 5, max: 80, step: 1, initial: 15 },
-  lowerCloses: { label: "Minimum lower monthly closes", min: 4, max: 11, step: 1, initial: 6 },
+  decline: { label: "Minimum trend decline (%)", min: 5, max: 80, step: 1, initial: 15 },
+  lowerClosesPct: { label: "Minimum lower monthly closes (%)", min: 35, max: 100, step: 1, initial: 52 },
   volume: { label: "Minimum bottom volume (× average)", min: 1, max: 5, step: 0.1, initial: 1.3 },
   recovery: { label: "Maximum low-to-reclaim months", min: 1, max: 12, step: 1, initial: 6 },
   minBase: { label: "Minimum base months", min: 1, max: 12, step: 1, initial: 2 },
@@ -86,22 +89,31 @@ export function readPositionalThresholds(params = new URLSearchParams()) {
     values[key] = step === 1 ? Math.trunc(value) : value;
   }
   values.maxBase = Math.max(values.minBase, values.maxBase);
-  return values;
+  const years = Number(params.get("trendYears"));
+  const trendYears = positionalTrendYears.find(option => option === years) ?? defaultPositionalTrendYears;
+  return { ...values, trendMonths: trendYears * 12 };
 }
 
 type Thresholds = ReturnType<typeof readPositionalThresholds>;
 
 function downtrendStats(trend: PositionalCandle[], settings: Thresholds) {
-  if (trend.length !== 12 || monthNumber(trend[11].month) - monthNumber(trend[0].month) !== 11) return null;
-  const declinePct = -change(trend[11].close, trend[0].close);
-  const lowerCloses = trend.filter((bar, i) => i > 0 && bar.close < trend[i - 1].close).length;
-  const earlyHigh = Math.max(...trend.slice(0, 4).map(bar => bar.high));
-  const lateHigh = Math.max(...trend.slice(-4).map(bar => bar.high));
-  return declinePct >= settings.decline && lowerCloses >= settings.lowerCloses && lateHigh < earlyHigh
-    ? { declinePct, lowerCloses }
-    : null;
-}
+  const { trendMonths } = settings;
+  const first = trend[0];
+  const last = trend.at(-1);
+  if (!last || trend.length !== trendMonths || monthNumber(last.month) - monthNumber(first.month) !== trendMonths - 1) return null;
 
+  const declinePct = -change(last.close, first.close);
+  const lowerCloses = trend.filter((bar, i) => i > 0 && bar.close < trend[i - 1].close).length;
+  if (declinePct < settings.decline || lowerCloses / (trendMonths - 1) * 100 < settings.lowerClosesPct) return null;
+
+  const segmentSize = trendMonths / 4;
+  const segments = Array.from({ length: 4 }, (_, i) => trend.slice(i * segmentSize, (i + 1) * segmentSize));
+  const averageCloses = segments.map(segment => segment.reduce((sum, bar) => sum + bar.close, 0) / segmentSize);
+  if (averageCloses.some((average, i) => i > 0 && average >= averageCloses[i - 1])) return null;
+  if (Math.max(...segments[3].map(bar => bar.high)) >= Math.max(...segments[0].map(bar => bar.high))) return null;
+
+  return { declinePct, lowerCloses, trendMonths, trendStartMonth: first.month };
+}
 function strongestBottomVolume(bars: PositionalCandle[], bottom: PositionalCandle) {
   let strongest: PositionalCandle | undefined;
   for (const bar of bars) {
@@ -112,7 +124,7 @@ function strongestBottomVolume(bars: PositionalCandle[], bottom: PositionalCandl
 }
 
 export function findCleanDowntrend(rows: PositionalCandle[], settings = readPositionalThresholds()) {
-  const trend = rows.slice(-12);
+  const trend = rows.slice(-settings.trendMonths);
   const stats = downtrendStats(trend, settings);
   const current = trend.at(-1);
   if (!stats || !current?.ema10) return null;
@@ -126,7 +138,7 @@ export function findCleanDowntrend(rows: PositionalCandle[], settings = readPosi
 
 function findReversal(rows: PositionalCandle[], end: number, settings: Thresholds) {
   for (let index = end; index >= end - settings.recovery; index--) {
-    const trendStart = index - 11;
+    const trendStart = index - settings.trendMonths + 1;
     if (trendStart < 0) break;
     const trend = rows.slice(trendStart, index + 1);
     const bottom = rows[index];

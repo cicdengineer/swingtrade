@@ -38,7 +38,11 @@ export async function GET(request: Request) {
       screened++;
       const setup = scanPositionalStock(candles, params, thresholds);
       const member = members.get(id)!;
-      if (setup) rows.push({ ...setup, securityId: id, symbol: member.symbol, company: member.company_name, candles: candles.slice(-60) });
+      if (!setup) continue;
+      const chartStart = candles.findIndex((candle, index) =>
+        index >= candles.length - 60 || candle.month === setup.trendStartMonth
+      );
+      rows.push({ ...setup, securityId: id, symbol: member.symbol, company: member.company_name, candles: candles.slice(chartStart) });
     }
     const stageOrder = ["Clean downtrend", ...positionalStages];
     rows.sort((a, b) => stageOrder.indexOf(a.stage) - stageOrder.indexOf(b.stage) ||
