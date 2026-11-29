@@ -103,4 +103,25 @@ assert.deepEqual(earningsMonthlySession(monthlyFilings, earningsMonths), [
   { ...monthlyFilings[0], session: "2025-01-31" },
   { ...monthlyFilings[1], session: "2025-02-28" },
 ]);
+
+const intramonth = [
+  { ...daily[28], volume: 80 },
+  { ...daily[28], close: 130, volume: 30, is_provisional: true },
+  { ...daily[29], trade_date: "2022-05-23", open: 136, high: 145, low: 130, close: 141, volume: 60, is_provisional: true },
+  { ...daily[29], trade_date: "2022-05-23", open: 136, high: 146, low: 129, close: 143, volume: 65, is_provisional: true },
+];
+const throughApril = monthlyPositionalCandles(daily.slice(0, 28), "2022-05");
+const withMay = monthlyPositionalCandles([...daily.slice(0, 28), ...intramonth, daily[29]], "2022-05", true);
+const may = withMay.at(-1);
+assert.equal(may.month, "2022-05");
+assert.equal(may.inProgress, true);
+assert.equal(may.open, daily[28].open);
+assert.equal(may.high, 146);
+assert.equal(may.low, 129);
+assert.equal(may.close, 143);
+assert.equal(may.volume, 145);
+assert.equal(may.ema10, throughApril.at(-1).ema10 + (143 - throughApril.at(-1).ema10) * 2 / 11);
+assert.equal(findPositionalSetup(throughApril).stage, "Upcoming");
+assert.equal(findPositionalSetup(withMay).stage, "Already moved");
+assert.equal(positionalAllocation(100_000, may.close).quantity, 69);
 console.log("Positional aggregation, 1–3 year downtrends, stages, scan filters, and allocation checks passed.");

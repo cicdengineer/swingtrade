@@ -8,6 +8,7 @@ import styles from "./PositionalView.module.css";
 
 const price = (value: number) => value.toLocaleString("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 });
 const percent = (value: number) => `${value.toFixed(1)}%`;
+const currentPriceLabel = (row: PositionalRow) => row.current.inProgress ? "Month-to-date price" : "Monthly close";
 
 function MonthlyChart({ row, events, compact = false }: { row: PositionalRow; events?: EarningsEvent[]; compact?: boolean }) {
   const trendStart = row.candles.findIndex(bar => bar.month === row.trendStartMonth);
@@ -35,6 +36,7 @@ function MonthlyChart({ row, events, compact = false }: { row: PositionalRow; ev
     <span className={styles.plot}>
       <span className={styles.legend}>
         <span className={styles.candleKey}>Monthly candles</span><span className={styles.emaKey}>10 EMA</span>
+        {row.current.inProgress && <span className={styles.emaKey}>MTD candle</span>}
         {!compact && levels && <><span className={styles.supportKey}>Base support</span><span className={styles.resistanceKey}>Base resistance</span></>}
         <span className={styles.highVolumeKey}>High volume</span><span className={styles.lowVolumeKey}>Low volume</span>
       </span>
@@ -50,10 +52,11 @@ function MonthlyChart({ row, events, compact = false }: { row: PositionalRow; ev
         {bars.map((bar, i) => {
           const color = bar.close >= bar.open ? "var(--positional-up)" : "var(--positional-down)";
           return <g key={bar.month}>
-            {!compact && <title>{`${bar.month} · O ${price(bar.open)} · H ${price(bar.high)} · L ${price(bar.low)} · C ${price(bar.close)} · EMA ${bar.ema10 === undefined ? "—" : price(bar.ema10)} · Volume ${bar.volume.toLocaleString("en-IN")}`}</title>}
+            {!compact && <title>{`${bar.month}${bar.inProgress ? ` MTD through ${bar.trade_date}` : ""} · O ${price(bar.open)} · H ${price(bar.high)} · L ${price(bar.low)} · C ${price(bar.close)} · EMA ${bar.ema10 === undefined ? "—" : price(bar.ema10)} · Volume ${bar.volume.toLocaleString("en-IN")}`}</title>}
             <line x1={x(i)} x2={x(i)} y1={y(bar.high)} y2={y(bar.low)} stroke={color} />
             <rect x={x(i) - bodyWidth / 2} y={y(Math.max(bar.open, bar.close))} width={bodyWidth}
-              height={Math.max(1, Math.abs(y(bar.open) - y(bar.close)))} fill={color} />
+              height={Math.max(1, Math.abs(y(bar.open) - y(bar.close)))} fill={color}
+              stroke={bar.inProgress ? "#e6a11d" : undefined} />
           </g>;
         })}
         <path className={styles.ema} d={bars.map((bar, i) => bar.ema10 === undefined ? "" :
@@ -93,7 +96,7 @@ function PositionalSizingTile({ row, cash, capital, onCashChange }: {
         <small className="entry-value">{capital === null ? "Enter available capital" : price(size.value)}</small>
       </div>
       <div>
-        <span>Monthly close</span>
+        <span>{currentPriceLabel(row)}</span>
         <b>{price(row.current.close)}</b>
         {capital !== null && <small className="entry-value">Budget {price(size.budget)}</small>}
       </div>
@@ -105,7 +108,7 @@ function PositionalSizingTile({ row, cash, capital, onCashChange }: {
 }
 function Metrics({ row }: { row: PositionalRow }) {
   const metrics = [
-    ["Monthly close", price(row.current.close)],
+    [currentPriceLabel(row), price(row.current.close)],
     ["10 EMA / distance", `${price(row.current.ema10!)} / ${percent(row.emaDistancePct)}`],
     [`${row.trendMonths}-month decline`, `−${percent(row.declinePct)} · ${row.lowerCloses}/${row.trendMonths - 1} lower closes`],
     [row.stage === "Clean downtrend" ? `${row.trendMonths}-month low` : "Reversal low", `${price(row.bottom.low)} · ${row.bottom.month}`],
@@ -118,10 +121,10 @@ function Metrics({ row }: { row: PositionalRow }) {
     ["Base period", `${levels.baseStart} to ${levels.baseEnd}`],
     ["Resistance", price(levels.resistance)],
     ["Base support", price(levels.support)],
-    ["Close vs resistance", percent(levels.distancePct)],
-    ["Close to base support", percent((1 - levels.support / row.current.close) * 100)],
+    ["Price vs resistance", percent(levels.distancePct)],
+    ["Price to base support", percent((1 - levels.support / row.current.close) * 100)],
   );
-  if (row.breakoutAge) metrics.push(["Consecutive closes above resistance", String(row.breakoutAge)]);
+  if (row.breakoutAge) metrics.push(["Consecutive candles above resistance", String(row.breakoutAge)]);
   return <dl className={styles.metrics}>{metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 }
 export default function PositionalView() {
@@ -137,26 +140,38 @@ export default function PositionalView() {
 
   useEffect(() => {
     const controller = new AbortController();
-    async function load() {
-      setLoading(true);
+    let timer: number;
+    async function load(manual: boolean) {
+      if (manual) setLoading(true);
       setError("");
+      let delay = 60_000;
       try {
         const response = await fetch(`/api/positional?${request.query}`, { cache: "no-store", signal: controller.signal });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "Positional scan failed.");
+        if (controller.signal.aborted) return;
+        const data: PositionalScan = result;
+        delay = data.refreshAfterMs;
         setScan(result);
+        setSelected(previous => previous
+          ? data.rows.find(row => row.securityId === previous.securityId) ?? null
+          : null);
       } catch (failure) {
         if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Positional scan failed.");
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          timer = window.setTimeout(() => void load(false), delay);
+        }
       }
     }
-    void load();
-    return () => controller.abort();
+    void load(true);
+    return () => { controller.abort(); window.clearTimeout(timer); };
   }, [request]);
 
   useEffect(() => {
     if (selected && !dialog.current?.open) dialog.current?.showModal();
+    if (!selected && dialog.current?.open) dialog.current.close();
   }, [selected]);
 
   function runScan(event: FormEvent<HTMLFormElement>) {
@@ -193,7 +208,7 @@ export default function PositionalView() {
           <label><input name="clean" type="checkbox" />Clean Stocks</label>
           {positionalStages.map(stage => <label key={stage}><input name="stage" type="checkbox" value={stage} defaultChecked />{stage}</label>)}
         </fieldset>
-        <p>The lookback applies to every pattern. Clean Stocks measures through the latest completed month, and setup stages measure into the reversal low. Each of four equal periods must have a lower average close than the one before it.</p>
+        <p>Clean Stocks measures through the latest available candle, including the open month. Setup stages measure into the reversal low. Each of four equal periods must have a lower average close than the one before it.</p>
         <fieldset className={styles.stages}>
           <legend>Require selected conditions</legend>
           {positionalFilterKeys.map(key => <label key={key}><input name={key} type="checkbox" />{positionalFilters[key]}</label>)}
@@ -217,8 +232,8 @@ export default function PositionalView() {
       </form>
     </details>
     {error && <p role="alert">{error}</p>}
-    {scan && <p role="status">{scan.rows.length} setups · {scan.screened} of {scan.total} stocks screened · Completed month {scan.month}{scan.latestDate && ` · Data through ${scan.latestDate}`}</p>}
-    {scan && !scan.screened && <p>Completed-month data is unavailable. Refresh the market history and run the scan again.</p>}
+    {scan && <p role="status">{scan.rows.length} setups · {scan.screened} of {scan.total} stocks screened · Scan month {scan.month}{scan.latestDate && ` · Data through ${scan.latestDate}`}{scan.live && " · Live quotes included"}</p>}
+    {scan && !scan.screened && <p>Recent monthly data is unavailable. Refresh the market history and run the scan again.</p>}
     {scan && scan.screened > 0 && !scan.rows.length && <p>No stocks meet the monthly setup rules.</p>}
     <div className={styles.tiles}>
       {scan?.rows.map(row => <article className={`panel ${styles.tile}`} key={row.securityId}>
@@ -244,7 +259,7 @@ export default function PositionalView() {
             <div className={styles.popupTags}>
               <span className={styles.stage}>{selected.stage}</span>
               {selected.cleanDowntrend && selected.stage !== "Clean downtrend" && <span className={styles.stage}>Clean downtrend</span>}
-              <span>{selected.current.month} · Monthly close</span>
+              <span>{selected.current.month} · {selected.current.inProgress ? `In progress through ${selected.current.trade_date}` : "Monthly close"}</span>
             </div>
           </div>
           <button className="secondary" onClick={() => dialog.current?.close()}>Close</button>

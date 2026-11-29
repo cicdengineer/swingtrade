@@ -8,21 +8,28 @@ export type PositionalDaily = {
   is_provisional?: boolean;
 };
 
-export type PositionalCandle = PositionalDaily & { month: string; ema10?: number; volumeRatio?: number };
+export type PositionalCandle = PositionalDaily & { month: string; ema10?: number; volumeRatio?: number; inProgress?: boolean };
 
 const change = (value: number, reference: number) => (value / reference - 1) * 100;
 const monthNumber = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7));
 
-export function monthlyPositionalCandles(daily: PositionalDaily[], currentMonth: string): PositionalCandle[] {
+export function monthlyPositionalCandles(daily: PositionalDaily[], currentMonth: string, includeCurrent = false): PositionalCandle[] {
   const months: PositionalCandle[] = [];
-  const valid = daily.filter(row => !row.is_provisional && row.trade_date.slice(0, 7) < currentMonth &&
+  const valid = daily.filter(row =>
+    ((!row.is_provisional && row.trade_date.slice(0, 7) < currentMonth) ||
+      (includeCurrent && row.trade_date.slice(0, 7) === currentMonth)) &&
     [row.open, row.high, row.low, row.close].every(price => Number.isFinite(price) && price > 0) &&
     Number.isFinite(row.volume) && row.volume >= 0);
-  for (const day of valid.sort((a, b) => a.trade_date.localeCompare(b.trade_date))) {
+  const byDate = new Map<string, PositionalDaily>();
+  for (const day of valid) {
+    const existing = byDate.get(day.trade_date);
+    if (!existing || existing.is_provisional || !day.is_provisional) byDate.set(day.trade_date, day);
+  }
+  for (const day of [...byDate.values()].sort((a, b) => a.trade_date.localeCompare(b.trade_date))) {
     const month = day.trade_date.slice(0, 7);
     const last = months.at(-1);
     if (last?.month !== month) {
-      months.push({ ...day, month });
+      months.push({ ...day, month, ...(month === currentMonth && { inProgress: true }) });
       continue;
     }
     last.high = Math.max(last.high, day.high);
@@ -239,4 +246,4 @@ export type PositionalRow = PositionalMatch & {
   cleanDowntrend: boolean;
 };
 
-export type PositionalScan = { month: string; latestDate?: string; screened: number; total: number; rows: PositionalRow[] };
+export type PositionalScan = { month: string; latestDate?: string; live: boolean; refreshAfterMs: number; screened: number; total: number; rows: PositionalRow[] };

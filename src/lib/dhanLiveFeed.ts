@@ -8,6 +8,7 @@ type LiveTick = {
   dayOpen?: number;
   dayHigh?: number;
   dayLow?: number;
+  dayQuoteTradeTime?: number;
   volume?: number;
   lastTradeTime?: number;
   receivedAt: number;
@@ -212,6 +213,8 @@ class DhanLiveFeed {
         dayHigh: Number.isFinite(dayHigh) && dayHigh > 0 ? dayHigh : current?.dayHigh,
         dayLow: Number.isFinite(dayLow) && dayLow > 0 ? dayLow : current?.dayLow,
         volume: Number.isFinite(volume) && volume >= 0 ? volume : current?.volume,
+        dayQuoteTradeTime: dayOpen > 0 && dayHigh >= dayOpen && dayLow > 0 && dayLow <= dayOpen && volume >= 0
+          ? lastTradeTime : undefined,
         lastTradeTime,
         receivedAt: Date.now(),
       };
