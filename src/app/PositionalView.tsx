@@ -1,0 +1,158 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { positionalAllocation, type PositionalRow, type PositionalScan } from "@/lib/positional";
+import styles from "./PositionalView.module.css";
+
+const price = (value: number) => value.toLocaleString("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 });
+const percent = (value: number) => `${value.toFixed(1)}%`;
+
+function MonthlyChart({ row, compact = false }: { row: PositionalRow; compact?: boolean }) {
+  const bars = compact ? row.candles.slice(-30) : row.candles;
+  const width = compact ? 340 : 940;
+  const height = compact ? 165 : 370;
+  const right = width - (compact ? 46 : 68);
+  const priceBottom = height - (compact ? 47 : 84);
+  const volumeBottom = height - 23;
+  const gap = (right - 6) / bars.length;
+  const x = (index: number) => 6 + (index + 0.5) * gap;
+  const emaValues = bars.flatMap(bar => bar.ema10 === undefined ? [] : [bar.ema10]);
+  const low = Math.min(...bars.map(bar => bar.low), ...emaValues) * 0.97;
+  const high = Math.max(...bars.map(bar => bar.high), ...emaValues) * 1.03;
+  const y = (value: number) => 7 + (high - value) / (high - low) * (priceBottom - 7);
+  const maxVolume = Math.max(1, ...bars.map(bar => bar.volume));
+  const baseIndex = bars.findIndex(bar => bar.month === row.baseStart);
+  const grid = Array.from({ length: 4 }, (_, i) => low + (high - low) * i / 3);
+  const labelStep = compact ? 6 : 12;
+
+  return <span className={styles.chart}>
+    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${row.symbol} monthly candlesticks with 10 EMA and volume`}>
+      {grid.map(level => <g key={level}>
+        <line x1="0" x2={right} y1={y(level)} y2={y(level)} className={styles.gridline} />
+        <text x={right + 5} y={y(level) + 3}>{Math.round(level).toLocaleString("en-IN")}</text>
+      </g>)}
+      {[row.support, row.resistance].map((level, index) => <line key={index} className={index ? styles.resistance : styles.support}
+        x1={x(Math.max(0, baseIndex))} x2={right} y1={y(level)} y2={y(level)}>
+        <title>{index ? "Base resistance" : "Base support"} {price(level)}</title>
+      </line>)}
+      {bars.map((bar, i) => {
+        const color = bar.close >= bar.open ? "#11977e" : "#df5261";
+        const volumeHeight = bar.volume / maxVolume * (volumeBottom - priceBottom - 8);
+        const bodyWidth = Math.max(1, gap * 0.62);
+        return <g key={bar.month}>
+          <title>{`${bar.month} · O ${price(bar.open)} · H ${price(bar.high)} · L ${price(bar.low)} · C ${price(bar.close)} · EMA ${bar.ema10 === undefined ? "—" : price(bar.ema10)} · Volume ${bar.volume.toLocaleString("en-IN")}`}</title>
+          <line x1={x(i)} x2={x(i)} y1={y(bar.high)} y2={y(bar.low)} stroke={color} />
+          <rect x={x(i) - bodyWidth / 2} y={y(Math.max(bar.open, bar.close))} width={bodyWidth}
+            height={Math.max(1, Math.abs(y(bar.open) - y(bar.close)))} fill={color} />
+          <rect x={x(i) - bodyWidth / 2} y={volumeBottom - volumeHeight} width={bodyWidth} height={volumeHeight}
+            fill={bar.month === row.bottomVolume.month ? "#5586e8" : color} opacity={bar.month === row.bottomVolume.month ? 1 : 0.55} />
+          {i % labelStep === 0 && i < bars.length - 4 && <text x={x(i)} y={height - 7} textAnchor={i === 0 ? "start" : "middle"}>{bar.month}</text>}
+        </g>;
+      })}
+      <text x={right} y={height - 7} textAnchor="end">{bars.at(-1)?.month}</text>
+      <path className={styles.ema} d={bars.map((bar, i) => bar.ema10 === undefined ? "" :
+        `${i > 0 && bars[i - 1].ema10 !== undefined ? "L" : "M"}${x(i)},${y(bar.ema10)}`).join(" ")} />
+    </svg>
+    <span className={styles.legend}><span>Monthly</span><span className={styles.emaKey}>10 EMA</span><span className={styles.volumeKey}>Bottom volume</span></span>
+  </span>;
+}
+
+function Metrics({ row, capital, expanded = false }: { row: PositionalRow; capital: number | null; expanded?: boolean }) {
+  const size = positionalAllocation(capital ?? 0, row.current.close);
+  const metrics = [
+    ["Monthly close", price(row.current.close)],
+    ["10 EMA / distance", `${price(row.current.ema10!)} / +${percent(row.emaDistancePct)}`],
+    ["Bottom volume", `${row.bottomVolume.volumeRatio!.toFixed(2)}× · ${row.bottomVolume.month}`],
+    ["Base", `${row.baseMonths} mo · ${percent(row.widthPct)} wide`],
+    ["Resistance", price(row.resistance)],
+    ["Base support", price(row.support)],
+    ["10% sizing at close", capital === null ? "Enter available capital" : `${size.quantity} shares · ${price(size.value)}`],
+  ];
+  if (expanded) metrics.push(
+    ["12-month decline", `−${percent(row.declinePct)} · ${row.lowerCloses}/11 lower closes`],
+    ["Reversal low", `${price(row.bottom.low)} · ${row.bottom.month}`],
+    ["10 EMA reclaimed", row.reclaim.month],
+    ["Base period", `${row.baseStart} to ${row.baseEnd}`],
+    ["Close vs resistance", percent(row.distancePct)],
+    ["Close to base support", percent((1 - row.support / row.current.close) * 100)],
+    ["10% budget", capital === null ? "Enter available capital" : price(size.budget)],
+  );
+  return <dl className={styles.metrics}>{metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
+}
+
+export default function PositionalView() {
+  const [scan, setScan] = useState<PositionalScan | null>(null);
+  const [request, setRequest] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [cash, setCash] = useState("");
+  const [selected, setSelected] = useState<PositionalRow | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const capital = cash !== "" && Number.isFinite(Number(cash)) && Number(cash) >= 0 ? Number(cash) : null;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      setLoading(true);
+      setError("");
+      try {
+        const response = await fetch("/api/positional", { cache: "no-store", signal: controller.signal });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Positional scan failed.");
+        setScan(result);
+      } catch (failure) {
+        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Positional scan failed.");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [request]);
+
+  useEffect(() => {
+    if (selected && !dialog.current?.open) dialog.current?.showModal();
+  }, [selected]);
+
+  return <section className="research-page">
+    <div className="data-toolbar">
+      <div><h2>Positional</h2><small>Nifty 500 and Nifty Smallcap 500 · Monthly setups · 3–24 month holding horizon</small></div>
+      <button className="primary" disabled={loading} onClick={() => setRequest(value => value + 1)}>{loading ? "Scanning…" : "Run scan"}</button>
+    </div>
+    <div className={`panel ${styles.controls}`}>
+      <label>Available capital (INR)
+        <input className="plain-input" type="number" min="0" value={cash} placeholder="Enter available cash" onChange={e => setCash(e.target.value)} />
+      </label>
+      <p>Flat 10% per stock from the cash entered here, rounded down to whole shares at the monthly close. Update cash after committing capital.</p>
+      <details><summary>Monthly scan rules</summary>
+        <p>Over 12 candles into the reversal low, the close fell at least 20%, at least six closes were lower, and the final four-month high was below the first four-month high. From the reversal low through the reclaim, a candle with a low within 15% of the reversal low must trade at least 1.5× its prior six-month average volume.</p>
+        <p>The close must reclaim the monthly 10 EMA within six months of the low. Then look for 2–9 months of consolidation, a range up to 35% and a close-to-close drift within 15%. The latest completed close must be above the 10 EMA. Breakouts can remain visible for up to two completed months above resistance.</p>
+      </details>
+    </div>
+    {error && <p role="alert">{error}</p>}
+    {scan && <p role="status">{scan.rows.length} setups · {scan.screened} of {scan.total} stocks screened · Completed month {scan.month}{scan.latestDate && ` · Data through ${scan.latestDate}`}</p>}
+    {scan && !scan.screened && <p>Completed-month data is unavailable. Refresh the market history and run the scan again.</p>}
+    {scan && scan.screened > 0 && !scan.rows.length && <p>No stocks meet the monthly setup rules.</p>}
+    <div className={styles.tiles}>
+      {scan?.rows.map(row => <article className={`panel ${styles.tile}`} key={row.securityId}>
+        <button type="button" className={styles.open} aria-label={`Open ${row.symbol} monthly chart`} onClick={() => setSelected(row)}>
+          <span className={styles.tileHeader}><strong>{row.symbol}</strong><span>{row.stage}</span></span>
+          <small>{row.company}</small>
+          <MonthlyChart row={row} compact />
+        </button>
+        <Metrics row={row} capital={capital} />
+      </article>)}
+    </div>
+    <dialog ref={dialog} className={styles.dialog} aria-labelledby="positional-chart-title" onClose={() => setSelected(null)}>
+      {selected && <>
+        <header className={styles.tileHeader}>
+          <div><h2 id="positional-chart-title">{selected.symbol} · {selected.company}</h2><small>{selected.stage} · {selected.current.month} close</small></div>
+          <button className="secondary" onClick={() => dialog.current?.close()}>Close</button>
+        </header>
+        <MonthlyChart row={selected} />
+        <Metrics row={selected} capital={capital} expanded />
+        <p>Watch for a monthly close above resistance. Use the base low as the setup invalidation reference and monitor subsequent monthly closes against the 10 EMA.</p>
+      </>}
+    </dialog>
+  </section>;
+}

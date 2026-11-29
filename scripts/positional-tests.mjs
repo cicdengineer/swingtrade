@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import { findPositionalSetup, monthlyPositionalCandles, positionalAllocation } from "../src/lib/positional.ts";
+
+const closes = [
+  ...Array.from({ length: 12 }, () => 155),
+  150, 145, 143, 139, 133, 128, 122, 120, 113, 105, 97, 82,
+  121, 120, 122, 121, 134, 135,
+];
+const date = index => new Date(Date.UTC(2020, index, 20)).toISOString().slice(0, 10);
+const daily = closes.map((close, i) => ({
+  trade_date: date(i), open: close - 1, high: close + 2, low: close - 2, close, volume: i === 23 ? 200 : 100,
+}));
+
+const monthly = monthlyPositionalCandles(daily, "2022-04");
+assert.equal(monthly.length, 27);
+assert.equal(monthly[9].ema10, 155);
+assert.equal(monthly[23].volumeRatio, 2);
+const base = findPositionalSetup(monthly);
+assert.equal(base.stage, "Near breakout");
+assert.equal(base.baseMonths, 2);
+assert.equal(base.reclaim.month, "2022-01");
+assert.equal(base.resistance, 124);
+
+const breakout = findPositionalSetup(monthlyPositionalCandles(daily, "2022-07"));
+assert.equal(breakout.stage, "Monthly breakout");
+assert.equal(breakout.resistance, 124);
+assert.equal(breakout.baseMonths, 3);
+assert.equal(findPositionalSetup(monthlyPositionalCandles(daily.filter((_, index) => index !== 24), "2022-07")), null);
+assert.equal(findPositionalSetup(monthlyPositionalCandles(daily.map(row => ({ ...row, volume: 100 })), "2022-07")), null);
+
+const first = { ...daily[0], trade_date: "2020-01-02", open: 151, high: 159, low: 145, volume: 250 };
+const provisional = { ...daily[0], trade_date: "2020-01-30", close: 1000, volume: 9999, is_provisional: true };
+const [aggregated] = monthlyPositionalCandles([daily[0], provisional, daily[1], first], "2020-02");
+assert.deepEqual(aggregated, { ...daily[0], month: "2020-01", open: 151, high: 159, low: 145, volume: 350 });
+assert.deepEqual(positionalAllocation(100_000, 333), { budget: 10_000, quantity: 30, value: 9_990 });
+assert.deepEqual(positionalAllocation(100_000, 0), { budget: 10_000, quantity: 0, value: 0 });
+console.log("Positional aggregation, basing, breakout, rejection, and allocation checks passed.");

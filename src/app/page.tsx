@@ -45,6 +45,7 @@ import IpoDataView, { IpoDataCard, useIpoData } from "./IpoDataView";
 import EntrySizingTile from "./EntrySizingTile";
 import { flagDefaults, flagTargetMultiplier, type FlagBoundaries, type FlagFilters, type FlagResponse, type FlagRow } from "@/lib/flagScreenerLogic";
 import BacktestingView from "./BacktestingView";
+import PositionalView from "./PositionalView";
 import PaperTradeView from "./PaperTradeView";
 import { isLatestLowAbove10Ema } from "@/lib/dailyEmaLow";
 import { isAbovePreviousDailyHigh } from "@/lib/emaNoTouchLogic";
@@ -59,7 +60,7 @@ import { matchesStochHL } from "@/lib/stochHL";
 import { findSwingHigh, isAboveSwingHighRed, type SwingHighSignal } from "@/lib/swingHigh";
 import type { VolumeSellingRow } from "@/lib/volumeSellingScreenerService";
 
-type View = "Dashboard" | "Stock Search" | "Data Status" | "USA Data" | "Seasonality" | "Scanner" | "Swing Screener" | "30%Up" | "Early Breakout" | "Hourly Breakout" | "Momentum Tight" | "30 in 30" | "VolumeSelling" | "Screener" | "Qullamaggie" | "10 EMA Catchup" | "Flag" | "Seasonal Stocks" | "StochRSI" | "Portfolio" | "Paper Trade" | "Backtesting" | "Settings" | "Users";
+type View = "Dashboard" | "Stock Search" | "Data Status" | "USA Data" | "Seasonality" | "Scanner" | "Swing Screener" | "30%Up" | "Early Breakout" | "Hourly Breakout" | "Momentum Tight" | "30 in 30" | "VolumeSelling" | "Screener" | "Qullamaggie" | "10 EMA Catchup" | "Flag" | "Positional" | "Seasonal Stocks" | "StochRSI" | "Portfolio" | "Paper Trade" | "Backtesting" | "Settings" | "Users";
 type DataSummary = { universe_name: UniverseName; total_constituents: number; mapped: number; stocks_downloaded: number; stocks_pending: number; stocks_failed: number; earliest_data_date: string | null; latest_data_date: string | null; index_latest_date: string | null; total_ohlcv_rows: number; last_refresh: string | null; historical_sessions: number; latest_official?: number; latest_provisional?: number };
 type DataDownloadJob = { id?: string; status: string; total: number; completed: number; remaining: number; successful: number; failed: number; current_stock?: string; current_status?: string; progress: number; started_at?: string; finished_at?: string; last_successful_update?: string; data_through_date?: string; notice?: string; pending_eod_count?: number; trading_date?: string; historical_candles_backfilled?: number; official_candles_updated?: number; provisional_candles_created?: number; provisional_candles_reconciled?: number; already_up_to_date?: number; errors: string[] };
 type DataStatus = { dhan_connected: boolean; dhan_profile?: { ok: boolean; dhanClientId?: string; tokenValidity?: string; activeSegment?: string; dataPlan?: string; dataValidity?: string; error?: string }; database_size_bytes: number; price_adjustment_status: string; latest_market_data: null | { trading_date: string; official: number; provisional: number; data_status: string }; latest_job: null | DataDownloadJob; summaries: DataSummary[]; failures: { symbol: string; security_id: string; error_message: string; attempt_count: number; last_attempt: string }[]; quality_issues: unknown[]; universe_sources: Record<string, { label: string; url: string }> };
@@ -157,6 +158,7 @@ const strategyNav: { name: View; icon: typeof Activity }[] = [
   { name: "Qullamaggie", icon: TrendingUp },
   { name: "10 EMA Catchup", icon: TrendingUp },
   { name: "Flag", icon: TrendingUp },
+  { name: "Positional", icon: CalendarDays },
   { name: "Seasonal Stocks", icon: CalendarDays },
   { name: "StochRSI", icon: Activity },
   { name: "Backtesting", icon: BarChart3 },
@@ -4312,6 +4314,7 @@ function Workspace({ isAdmin }: { isAdmin: boolean }) {
     {view === "Screener" && <CombinedScreenerView settings={tradingSettings} emaFilters={emaNoTouchFilters} stochFilters={stochRsiFilters} setLiveFeedStatus={updateLiveFeedStatus} />}
     {view === "Qullamaggie" && <QullamaggieView settings={tradingSettings} onOpenSettings={() => setView("Settings")} />}
     {view === "Flag" && <FlagScreenerView settings={tradingSettings} />}
+    {view === "Positional" && <PositionalView />}
     {view === "10 EMA Catchup" && <EmaNoTouchScreenerView data={emaNoTouch} filters={emaNoTouchFilters} setFilters={setEmaNoTouchFilters} loading={loading} onRun={runEmaNoTouchScreener} selected={selectedEmaNoTouch} setSelected={setSelectedEmaNoTouch} settings={tradingSettings} />}
     {view === "Seasonal Stocks" && <ThirtyInThirtyScreenerView seasonal month={seasonalMonth} setMonth={(month) => { setSelectedSeasonalStock(null); setSeasonalMonth(month); }} data={seasonalStocksByMonth[seasonalMonth] ?? null} filters={seasonalFilters} setFilters={setSeasonalFilters} loading={loading} onRun={runSeasonalStocks} onBuild={buildSeasonalStocks} onOpenSeasonality={() => setView("Seasonality")} onReset={() => setSeasonalFilters(defaultThirtyInThirtyFilters)} selected={selectedSeasonalStock} setSelected={setSelectedSeasonalStock} setLiveFeedStatus={updateLiveFeedStatus} updatedAt={seasonalStocksByMonth[seasonalMonth]?.generatedAt} settings={tradingSettings} />}
     {view === "StochRSI" && <StochRsiScreenerView data={stochRsi} filters={stochRsiFilters} setFilters={setStochRsiFilters} loading={loading} onRun={runStochRsiScreener} onReset={() => setStochRsiFilters(defaultStochRsiFilters)} selected={selectedStochRsi} setSelected={setSelectedStochRsi} setLiveFeedStatus={updateLiveFeedStatus} updatedAt={stochRsiUpdatedAt} settings={tradingSettings} />}
