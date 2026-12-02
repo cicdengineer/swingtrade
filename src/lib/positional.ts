@@ -1,3 +1,5 @@
+import type { PositionalDailyChart } from "./positionalDaily";
+
 export type PositionalDaily = {
   trade_date: string;
   open: number;
@@ -239,6 +241,7 @@ export function scanPositionalStock(rows: PositionalCandle[], params: URLSearchP
 }
 
 export type PositionalRow = PositionalMatch & {
+  daily: PositionalDailyChart;
   securityId: string;
   symbol: string;
   company: string;

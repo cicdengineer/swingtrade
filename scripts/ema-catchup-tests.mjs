@@ -26,6 +26,8 @@ assert.equal(findEmaCatchup(wideBase, criteria), null, "wide bases are not sidew
 assert.equal(findEmaCatchup(prices, { ...criteria, minCatchupPct: setup.catchupPct + 0.1 }), null, "the EMA gap must contract enough");
 assert.equal(findEmaCatchup(prices, { ...criteria, maxDistanceFromEmaPct: setup.currentGapPct - 0.1 }), null, "price must be near the 10 EMA");
 assert.equal(findEmaCatchup([...prices, { ...prices.at(-1), trade_date: date(40), close: 90, is_provisional: true }], criteria)?.current.trade_date, date(39), "today's provisional candle is excluded");
+const livePrices = [...prices.slice(0, -1), { ...prices.at(-1), is_provisional: true }];
+assert.equal(findEmaCatchup(livePrices, criteria, true)?.current.trade_date, date(39), "Positional can opt in to the current provisional candle");
 const recent = [{ trade_date: "2026-01-08", high: 100 }, { trade_date: "2026-01-09", high: 105 }];
 assert.equal(isAbovePreviousDailyHigh(recent, 101, "2026-01-09"), true, "a same-session price uses the preceding candle");
 assert.equal(isAbovePreviousDailyHigh(recent, 104, "2026-01-12"), false, "a newer session uses the latest completed candle");

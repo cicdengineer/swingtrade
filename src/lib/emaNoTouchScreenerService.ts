@@ -1,11 +1,11 @@
 import "server-only";
 import type { DailyPriceRecord, UniverseName } from "./types";
 import { readDatabase } from "./localDatabase";
-import { findEmaCatchup, type EmaCatchupCriteria } from "./emaNoTouchLogic";
+import { defaultEmaCatchupCriteria, findEmaCatchup, type EmaCatchupCriteria } from "./emaNoTouchLogic";
 
 export type EmaNoTouchFilters = EmaCatchupCriteria & { universe: UniverseName | "ALL"; minAverageDailyTradedValue: number };
 export const defaultEmaNoTouchFilters: EmaNoTouchFilters = { universe: "ALL", minAverageDailyTradedValue: 0,
-  baseDays: 5, minPriorAdvancePct: 8, maxBaseRangePct: 7, maxDistanceFromEmaPct: 4, minCatchupPct: 0.5 };
+  ...defaultEmaCatchupCriteria };
 
 export function analyzeEmaNoTouchStock(input: { securityId: string; symbol: string; companyName: string; universeName: UniverseName; prices: DailyPriceRecord[]; filters: EmaNoTouchFilters }) {
   const setup = findEmaCatchup(input.prices, input.filters);

@@ -1,5 +1,9 @@
 import type { DailyPriceRecord } from "./types";
 
+export const defaultEmaCatchupCriteria: EmaCatchupCriteria = {
+  baseDays: 5, minPriorAdvancePct: 8, maxBaseRangePct: 7, maxDistanceFromEmaPct: 4, minCatchupPct: 0.5,
+};
+
 export type EmaCatchupCriteria = {
   baseDays: number;
   minPriorAdvancePct: number;
@@ -26,8 +30,10 @@ export function emaSeries(closes: number[], period: number): Array<number | unde
   return values;
 }
 
-export function findEmaCatchup(prices: DailyPriceRecord[], criteria: EmaCatchupCriteria) {
-  const rows = [...prices].filter((row) => !row.is_provisional).sort((a, b) => a.trade_date.localeCompare(b.trade_date));
+export function findEmaCatchup<T extends Pick<DailyPriceRecord, "trade_date" | "open" | "high" | "low" | "close" | "volume" | "is_provisional">>(
+  prices: T[], criteria: EmaCatchupCriteria, includeProvisional = false,
+) {
+  const rows = prices.filter(row => includeProvisional || !row.is_provisional).sort((a, b) => a.trade_date.localeCompare(b.trade_date));
   const baseDays = Math.max(3, Math.min(15, Math.trunc(criteria.baseDays)));
   const currentIndex = rows.length - 1;
   const baseStart = currentIndex - baseDays + 1;

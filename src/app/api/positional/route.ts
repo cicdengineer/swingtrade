@@ -5,6 +5,7 @@ import { hasDhanCredentials, isNseMarketOpen } from "@/lib/dhan";
 import { dhanLiveFeed } from "@/lib/dhanLiveFeed";
 import { getIndiaTradingDate, getLatestTradingSessionDate } from "@/lib/historicalDataService";
 import type { PositionalDaily } from "@/lib/positional";
+import { positionalDailyChart } from "@/lib/positionalDaily";
 
 export const dynamic = "force-dynamic";
 
@@ -76,7 +77,8 @@ export async function GET(request: Request) {
       const chartStart = candles.findIndex((candle, index) =>
         index >= candles.length - 60 || candle.month === setup.trendStartMonth
       );
-      rows.push({ ...setup, securityId: id, symbol: member.symbol, company: member.company_name, candles: candles.slice(chartStart) });
+      rows.push({ ...setup, securityId: id, symbol: member.symbol, company: member.company_name,
+        candles: candles.slice(chartStart), daily: positionalDailyChart(series, liveSession) });
     }
     const stageOrder = ["Clean downtrend", ...positionalStages];
     rows.sort((a, b) => stageOrder.indexOf(a.stage) - stageOrder.indexOf(b.stage) ||
