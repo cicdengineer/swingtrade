@@ -80,3 +80,5 @@
 .dailyFilters { padding: 0.55rem 0.8rem; }
 .dailyFilters label { display: flex; align-items: center; gap: 0.4rem; }
 .flagLines { stroke: #9470fa; stroke-width: 2.5; }
+.swingHighKey { --key-color: #111; }
+.swingHighLine { stroke: #111; stroke-width: 2; filter: drop-shadow(0 0 1px #fff9); }

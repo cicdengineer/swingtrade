@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { findBullishPennant, flagDefaults, flagTargetMultiplier } from "../src/lib/flagScreenerLogic.ts";
+import { findBullishPennant, findRecentBullishFlag, flagDefaults, flagTargetMultiplier } from "../src/lib/flagScreenerLogic.ts";
 
 function candle(index, close, high, low, volume) {
   return {
@@ -32,4 +32,13 @@ assert.equal(scan(pullback)?.status, "breakout");
 const target = [...pullback, candle(82, 121, 119 * flagTargetMultiplier, 120, 1000)];
 assert.equal(scan(target), null);
 assert.equal(scan([...target, candle(83, 120, 122, 119, 1000)]), null);
+const sideways = [...pole, ...Array.from({ length: 6 }, (_, i) => candle(i + 10, 118 + i % 2, 120, 116, 700))];
+assert.equal(scan(sideways), null);
+const sidewaysFlag = findRecentBullishFlag(sideways, sideways.at(-1).trade_date);
+assert.equal(sidewaysFlag?.status, "forming");
+assert.equal(sidewaysFlag.boundaries.upperStart, sidewaysFlag.boundaries.upperEnd);
+const sidewaysBreakout = candle(16, 122, 123, 119, 1500);
+const afterBreakout = [...sideways, sidewaysBreakout, candle(17, 124, 125, 123, 1000)];
+assert.equal(findRecentBullishFlag(afterBreakout, sidewaysBreakout.trade_date)?.status, "breakout");
+assert.equal(findRecentBullishFlag(afterBreakout, afterBreakout.at(-1).trade_date), undefined);
 console.log("Flag screener tests passed");

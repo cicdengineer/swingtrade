@@ -108,7 +108,7 @@ function PositionalSizingTile({ row, cash, capital, onCashChange }: {
 }
 
 function DailyChart({ row }: { row: PositionalRow }) {
-  const { candles, flag, catchup } = row.daily;
+  const { candles, flag, catchup, swingHigh } = row.daily;
   const last = candles.at(-1);
   if (!last) return <p>Daily history is unavailable.</p>;
   const low = Math.min(...candles.map(bar => Math.min(bar.low, bar.ema10 ?? bar.low)), flag?.boundaries.lowerEnd ?? Infinity, flag?.boundaries.lowerStart ?? Infinity);
@@ -124,12 +124,14 @@ function DailyChart({ row }: { row: PositionalRow }) {
 
   return <>
     <p className={styles.dailySignals}>
-      <span className={flag ? styles.stage : undefined}>{flag ? `Flag ${flag.status} · ${flag.date}${flag.provisional ? " · provisional" : ""}` : "No flag in the last five sessions"}</span>
+      <span className={flag ? styles.stage : undefined}>{flag ? `Bullish flag · ${flag.status === "breakout" ? "Breakout" : "Setup"} · ${flag.date}${flag.provisional ? " · provisional" : ""}` : "No bullish flag in the past month"}</span>
       <span className={catchup ? styles.stage : undefined}>{catchup ? `10 EMA Catchup · ${catchup.gapPct.toFixed(1)}% above EMA${catchup.provisional ? " · provisional" : ""}` : "No 10 EMA Catchup on the latest candle"}</span>
     </p>
     <div className={`${styles.chart} ${styles.expandedChart}`}>
       <div className={styles.plot}>
-        <div className={styles.legend}><span className={styles.candleKey}>Daily candles</span><span className={styles.emaKey}>10 EMA</span><span className={styles.candleKey}>Volume</span></div>
+        <div className={styles.legend}><span className={styles.candleKey}>Daily candles</span><span className={styles.emaKey}>10 EMA</span><span className={styles.candleKey}>Volume</span>
+          {swingHigh && <span className={styles.swingHighKey}>Previous swing high {price(swingHigh.price)}</span>}
+        </div>
         <svg viewBox="0 0 1100 386" role="img" aria-label={`${row.symbol} daily candlesticks, volume, and 10 EMA`}>
           {Array.from({ length: 4 }, (_, index) => {
             const level = low + (high - low) * index / 3;
@@ -150,6 +152,9 @@ function DailyChart({ row }: { row: PositionalRow }) {
           })}
           <text x="1020" y="383" textAnchor="end">{last.trade_date}{last.is_provisional && " · provisional"}</text>
           <polyline className={styles.ema} points={candles.flatMap((bar, index) => bar.ema10 === undefined ? [] : [`${x(index)},${y(bar.ema10)}`]).join(" ")} />
+          {swingHigh && <line x1={dateX(swingHigh.date)} x2="1020" y1={y(swingHigh.price)} y2={y(swingHigh.price)} className={styles.swingHighLine}>
+            <title>{`Previous daily swing high · ${swingHigh.date} · ${price(swingHigh.price)}`}</title>
+          </line>}
           {bounds && <g className={styles.flagLines}>
             <line x1={dateX(bounds.startDate)} y1={y(bounds.upperStart)} x2={dateX(bounds.endDate)} y2={y(bounds.upperEnd)} />
             <line x1={dateX(bounds.startDate)} y1={y(bounds.lowerStart)} x2={dateX(bounds.endDate)} y2={y(bounds.lowerEnd)} />
@@ -293,7 +298,7 @@ export default function PositionalView() {
     {error && <p role="alert">{error}</p>}
     <fieldset className={`${styles.stages} ${styles.dailyFilters}`}>
       <legend>Daily chart filters</legend>
-      <label><input type="checkbox" checked={flagOnly} onChange={event => setFlagOnly(event.target.checked)} /> Flag in the last five sessions</label>
+      <label><input type="checkbox" checked={flagOnly} onChange={event => setFlagOnly(event.target.checked)} /> Bullish flag in the past month</label>
       <label><input type="checkbox" checked={catchupOnly} onChange={event => setCatchupOnly(event.target.checked)} /> 10 EMA Catchup</label>
     </fieldset>
     {scan && <p role="status">{visibleRows?.length} setups{(flagOnly || catchupOnly) && ` of ${scan.rows.length} monthly matches`} · {scan.screened} of {scan.total} stocks screened · Scan month {scan.month}{scan.latestDate && ` · Data through ${scan.latestDate}`}{scan.live && " · Live quotes included"}</p>}

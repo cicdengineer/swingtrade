@@ -71,7 +71,7 @@ function meanVolume(rows: FlagCandle[]) {
   return rows.reduce((total, row) => total + row.volume, 0) / rows.length;
 }
 
-function fitPennant(rows: FlagCandle[], start: number, end: number, filters: FlagFilters): Setup | null {
+function fitPennant(rows: FlagCandle[], start: number, end: number, filters: FlagFilters, sideways = false): Setup | null {
   const poleStart = start - filters.poleDays;
   if (poleStart < 0) return null;
   const poleStartPrice = rows[poleStart].close;
@@ -80,6 +80,30 @@ function fitPennant(rows: FlagCandle[], start: number, end: number, filters: Fla
   const pole = rows.slice(poleStart, start);
   const base = rows.slice(start, end + 1);
   const baseDays = base.length;
+  if (sideways) {
+    const polePeak = Math.max(...pole.map(row => row.high), base[0].high);
+    const resistance = Math.max(...base.map(row => row.high));
+    const swingLow = base.reduce((lowest, row) => row.low < lowest.low ? row : lowest);
+    const support = swingLow.low;
+    const poleGain = polePeak - poleStartPrice;
+    const advance = 100 * poleGain / poleStartPrice;
+    const averageVolume = meanVolume(pole);
+    const volumeRatio = meanVolume(base) / averageVolume;
+    const midpoint = Math.floor(baseDays / 2);
+    const firstClose = base[midpoint - 1].close;
+    const lastClose = base.at(-1)!.close;
+    if (advance < filters.minPriorAdvancePct || poleCloseGain < poleGain * 0.6 ||
+        polePeak - support > poleGain * filters.maxRetracementPct / 100 ||
+        resistance - support > support * 0.06 || Math.abs(lastClose - firstClose) > support * 0.03 ||
+        lastClose > rows[start - 1].close * 1.04 || !(averageVolume > 0) || volumeRatio > 1) return null;
+    return {
+      boundaries: {
+        startDate: base[0].trade_date, endDate: base.at(-1)!.trade_date,
+        upperStart: resistance, upperEnd: resistance, lowerStart: support, lowerEnd: support,
+      },
+      resistance, support, swingLow, advance, contraction: 0, baseDays, averageVolume, volumeRatio,
+    };
+  }
   const midpoint = Math.floor(baseDays / 2);
   const extreme = (from: number, to: number, key: "high" | "low") => {
     let best = from;
@@ -121,6 +145,27 @@ function fitPennant(rows: FlagCandle[], start: number, end: number, filters: Fla
     },
     resistance: upper(baseDays), support: lower(baseDays), swingLow, advance, contraction, baseDays, averageVolume, volumeRatio,
   };
+}
+
+export function findRecentBullishFlag(rows: FlagCandle[], since: string, filters = flagDefaults) {
+  const setupAt = (end: number) => {
+    for (let days = filters.maxBaseDays; days >= filters.minBaseDays; days--) {
+      const start = end - days + 1;
+      const setup = fitPennant(rows, start, end, filters) ?? fitPennant(rows, start, end, filters, true);
+      if (setup && rows[end].close <= setup.boundaries.upperEnd && rows[end].close >= setup.boundaries.lowerEnd) return setup;
+    }
+    return null;
+  };
+  for (let end = rows.length - 1; end >= 0 && rows[end].trade_date >= since; end--) {
+    const candle = rows[end];
+    const previous = setupAt(end - 1);
+    if (previous && candle.close > previous.resistance &&
+        candle.volume >= previous.averageVolume * filters.minBreakoutVolumeRatio) {
+      return { ...previous, date: candle.trade_date, status: "breakout" as const };
+    }
+    const forming = setupAt(end);
+    if (forming) return { ...forming, date: candle.trade_date, status: "forming" as const };
+  }
 }
 
 export function findBullishPennant(rows: FlagCandle[], filters: FlagFilters) {
