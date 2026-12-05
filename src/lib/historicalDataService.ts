@@ -447,7 +447,7 @@ export function safeDailyHistoricalFallbackToDate(fromDate: string, toDate: stri
   return fromDate < fallbackToDate ? fallbackToDate : null;
 }
 
-function isNseBusinessDay(date: string) {
+export function isNseBusinessDay(date: string) {
   const day = new Date(`${date}T00:00:00Z`).getUTCDay();
   if (day === 0 || day === 6) return false;
   return !fixedNseHolidayMonthDays.has(date.slice(5)) && !nse2026Holidays.has(date);

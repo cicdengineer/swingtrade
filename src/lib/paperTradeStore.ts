@@ -57,18 +57,29 @@ export async function listPaperTrades(): Promise<PaperTrade[]> {
 }
 
 export async function openPaperTrade(trade: PaperTrade) {
-  if (!process.env.DATABASE_URL) return updateLocal(trades => {
-    if (!trades.some(existing => existing.id === trade.id)) trades.push(trade);
-  });
-  await (await database()).execute(
-    `INSERT INTO app_paper_trades (id, securityId, symbol, entry, stop, quantity, capital, riskPercent, openedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE id = app_paper_trades.id`,
-    [trade.id, trade.securityId, trade.symbol, trade.entry, trade.stop, trade.quantity, trade.capital, trade.riskPercent, trade.openedAt],
-  );
+  if (!process.env.DATABASE_URL) {
+    let inserted = false;
+    await updateLocal(trades => {
+      if (trades.some(existing => existing.id === trade.id)) return;
+      trades.push(trade);
+      inserted = true;
+    });
+    return inserted;
+  }
+  try {
+    await (await database()).execute(
+      `INSERT INTO app_paper_trades (id, securityId, symbol, entry, stop, quantity, capital, riskPercent, openedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [trade.id, trade.securityId, trade.symbol, trade.entry, trade.stop, trade.quantity, trade.capital, trade.riskPercent, trade.openedAt],
+    );
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ER_DUP_ENTRY") return false;
+    throw error;
+  }
 }
 
-export async function closePaperTrade(id: string, exitPrice: number) {
-  const closedAt = new Date().toISOString();
+export async function closePaperTrade(id: string, exitPrice: number, closedAt = new Date().toISOString()) {
   if (!process.env.DATABASE_URL) return updateLocal(trades => {
     const trade = trades.find(trade => trade.id === id);
     if (trade?.closedAt === null) Object.assign(trade, { exitPrice, closedAt });

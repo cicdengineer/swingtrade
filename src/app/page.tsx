@@ -1,5 +1,7 @@
 "use client";
 
+import { chartStochDValues, isStoch98 } from "@/lib/chartStochRsi";
+
 import { UsersView } from "./UsersView";
 import { LockKeyhole, Users } from "lucide-react";
 import { SessionProvider, signIn, signOut, useSession } from "next-auth/react";
@@ -2465,13 +2467,13 @@ function ThirtyInThirtyTileChart({ earnings, row, chartMonths, showEma10, onOpen
   </span>;
 }
 
-function ThirtyInThirtyRiskTiles({ selected, activeRows, settings, paper }: { selected: ThirtyInThirtyRow; activeRows: DailyChartPoint[]; settings?: TradingSettings | null; paper?: boolean }) {
+function ThirtyInThirtyRiskTiles({ selected, activeRows, settings }: { selected: ThirtyInThirtyRow; activeRows: DailyChartPoint[]; settings?: TradingSettings | null }) {
   const entry = selected.current_close;
   const dailyStop = latestDailyStop(activeRows.length ? activeRows : selected.recent);
   const swingStop = thirtyInThirtySwingLowPoint(activeRows.length ? activeRows : selected.recent)?.low;
   const emaStop = activeRows.at(-1)?.ema10 ?? selected.ema10;
   return <div className="entry-sizing-grid three-sizing-tiles">
-    <EntrySizingTile title="Daily Low Entry" entry={entry} stop={dailyStop} settings={settings} paper={paper ? { securityId: selected.security_id, symbol: selected.symbol } : undefined} />
+    <EntrySizingTile title="Daily Low Entry" entry={entry} stop={dailyStop} settings={settings} />
     <EntrySizingTile title="Swing Low Sizing" entry={entry} stop={swingStop} settings={settings} />
     <EntrySizingTile title="10EMA Sizing" entry={entry} stop={emaStop} settings={settings} />
   </div>;
@@ -2607,7 +2609,7 @@ function ThirtyInThirtyChartPanel({ earnings, selected, chartMonths, settings, r
     : mergedDailyRows;
   const breakout = earningsCandle && earningsBreakout(breakoutRows, earningsCandle);
   return <><div className="chart-shell">
-    <ThirtyInThirtyRiskTiles selected={selected} activeRows={dailyRows} settings={settings} paper={showScreenerStoch} />
+    <ThirtyInThirtyRiskTiles selected={selected} activeRows={dailyRows} settings={settings} />
     <div className="chart-toolbar">
       <div>
         <div className="chart-timeframe-heading"><p className="eyebrow">Chart timeframe</p>{sources?.length ? <div className="chart-source-tags" aria-label="Watchlists">{sources.map(name => <span className={`screener-tag-${screenerSourceClasses[name]}`} key={name}>{name}</span>)}</div> : null}</div>
@@ -2822,7 +2824,7 @@ function ThirtyInThirtyScreenerView({ data, filters, setFilters, loading, onRun,
       return stoch98Only || row.universe_name === "IPO" ? [row] : [];
     }).filter(row =>
       (!stochHLOnly || matchesStochHL(row.recent.filter(point => !point.is_provisional))) &&
-      (!stoch98Only || (row.daily_stoch_d ?? 0) > 98) &&
+      (!stoch98Only || isStoch98(row.daily_stoch_d)) &&
       (!combined || (source === "All watchlists" ? stochHLOnly || stoch98Only || (filters.universe === "IPO" && row.universe_name === "IPO") || rowSources(row).length > 0 : rowSources(row).includes(source))));
   }, [activeData, liveTicks, priceClock, sessionDate, qMode, qIdSet, combined, source, membership, stochHLOnly, stoch98Only, filters.universe]);
   useEffect(() => {
@@ -3712,41 +3714,6 @@ function liveAdjustedHourlyBreakout(row: HourlyBreakoutRow, liveTick?: LiveTick)
   const breakoutDistance = ((liveClose / row.breakout_zone) - 1) * 100;
   const pullbackFromZone = ((liveClose / row.breakout_zone) - 1) * 100;
   return { liveClose, todayChange, emaDistance, breakoutDistance, pullbackFromZone };
-}
-
-// Portfolio and Screener use the same 14/14/3/3 Wilder StochRSI calculation as the scan.
-function chartStochDValues(closes: number[]) {
-  const rsi: Array<number | undefined> = Array(closes.length).fill(undefined);
-  if (closes.length <= 14) return rsi;
-  let gain = 0;
-  let loss = 0;
-  for (let index = 1; index <= 14; index += 1) {
-    const change = closes[index] - closes[index - 1];
-    gain += Math.max(change, 0);
-    loss += Math.max(-change, 0);
-  }
-  let averageGain = gain / 14;
-  let averageLoss = loss / 14;
-  rsi[14] = averageLoss === 0 ? 100 : 100 - 100 / (1 + averageGain / averageLoss);
-  for (let index = 15; index < closes.length; index += 1) {
-    const change = closes[index] - closes[index - 1];
-    averageGain = (averageGain * 13 + Math.max(change, 0)) / 14;
-    averageLoss = (averageLoss * 13 + Math.max(-change, 0)) / 14;
-    rsi[index] = averageLoss === 0 ? 100 : 100 - 100 / (1 + averageGain / averageLoss);
-  }
-  const rawK = rsi.map((value, index) => {
-    if (value === undefined || index < 27) return undefined;
-    const window = rsi.slice(index - 13, index + 1) as number[];
-    const low = Math.min(...window);
-    const high = Math.max(...window);
-    return high === low ? 0 : ((value - low) / (high - low)) * 100;
-  });
-  const smooth = (values: Array<number | undefined>) => values.map((_, index) => {
-    if (index < 2) return undefined;
-    const window = values.slice(index - 2, index + 1);
-    return window.every((value) => value !== undefined) ? (window as number[]).reduce((sum, value) => sum + value, 0) / 3 : undefined;
-  });
-  return smooth(smooth(rawK));
 }
 
 function StochDPanel({ values, width, label, rightPadding = 0 }: { values: Array<number | undefined>; width: number; label: string; rightPadding?: number }) {
