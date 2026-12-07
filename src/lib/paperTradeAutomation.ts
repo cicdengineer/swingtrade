@@ -4,7 +4,7 @@ import { liveChartStochD, isStoch98 } from "./chartStochRsi";
 import { dhanLiveFeed } from "./dhanLiveFeed";
 import { positionSizingFromStop, type EntrySizingSettings } from "./entrySizing";
 import { getIndiaTradingDate, getLatestTradingSessionDate, isNseBusinessDay } from "./historicalDataService";
-import { isAutomatedPaperTrade, paperExitTrigger, type PaperTrade } from "./paperTrade";
+import { isAutomatedPaperTrade, MAX_PAPER_ALLOCATION_PERCENT, MAX_PAPER_POSITIONS, paperExitTrigger, type PaperTrade } from "./paperTrade";
 import { closePaperTrade, listPaperTrades, openPaperTrade } from "./paperTradeStore";
 import { runThirtyInThirtyScreener } from "./thirtyInThirtyScreenerService";
 import { getTradingSettings } from "./tradeManagementStore";
@@ -65,19 +65,21 @@ function startWorker() {
       return;
     }
 
-    if (!settings || enteredToday.has(id) || writing.has(id) || triggeredExits.has(id) ||
+    if (!settings || open.size >= MAX_PAPER_POSITIONS || enteredToday.has(id) || writing.has(id) || triggeredExits.has(id) ||
         tick.dayQuoteTradeTime !== tick.lastTradeTime || !tick.dayLow) return;
     const candidate = candidates.get(id);
     if (!candidate) return;
     const stop = quotePrice(tick.dayLow);
     const sizing = positionSizingFromStop(price, stop, settings);
-    if (!sizing.valid || !Number.isSafeInteger(sizing.quantity)) return;
+    const allocationPaise = Math.floor(settings.totalCapital * MAX_PAPER_ALLOCATION_PERCENT);
+    const quantity = Math.min(sizing.quantity, Math.floor(allocationPaise / Math.round(price * 100)));
+    if (!sizing.valid || !Number.isSafeInteger(quantity) || quantity < 1) return;
     const stochD = liveChartStochD(candidate.closes, tick.ltp);
     if (!isStoch98(stochD) || stochD !== 100) return;
 
     const trade: PaperTrade = {
       id: tradeId(session, id), securityId: id, symbol: candidate.symbol,
-      entry: price, stop, quantity: sizing.quantity, capital: settings.totalCapital, riskPercent: settings.riskPercent,
+      entry: price, stop, quantity, capital: settings.totalCapital, riskPercent: settings.riskPercent,
       openedAt: new Date(tradedAt).toISOString(), exitPrice: null, closedAt: null,
     };
     open.set(id, trade);

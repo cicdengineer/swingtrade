@@ -125,7 +125,7 @@ export default function PaperTradeView({ chart }: {
 
   return <section className="portfolio-page">
     <div className="data-toolbar"><div><h2>Simulation portfolio</h2>
-      <small>Stoch98 watch above 98 · Auto entry at 100 · Day-low stop or 5R exit · Quote times in IST</small>
+      <small>Stoch98 watch above 98 · Auto entry at 100 · Day-low stop or 5R exit · Up to 20% of capital per entry · Up to 5 open positions · Quote times in IST</small>
     </div>{ids && <small role="status">{status}</small>}</div>
     {(error || ledgerError) && <div className="error" role="alert">{error || ledgerError}</div>}
     {!trades && !error && <p role="status">Loading paper trades…</p>}

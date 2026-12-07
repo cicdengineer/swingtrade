@@ -4,7 +4,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { RowDataPacket } from "mysql2";
 import { getMysqlPool } from "./localDatabase";
-import type { PaperTrade } from "./paperTrade";
+import { MAX_PAPER_POSITIONS, type PaperTrade } from "./paperTrade";
 
 const file = path.join(process.cwd(), ".data", "paper-trades.json");
 let queue = Promise.resolve();
@@ -60,14 +60,26 @@ export async function openPaperTrade(trade: PaperTrade) {
   if (!process.env.DATABASE_URL) {
     let inserted = false;
     await updateLocal(trades => {
-      if (trades.some(existing => existing.id === trade.id)) return;
+      if (trades.some(existing => existing.id === trade.id) ||
+          trades.filter(existing => existing.closedAt === null).length >= MAX_PAPER_POSITIONS) return;
       trades.push(trade);
       inserted = true;
     });
     return inserted;
   }
+  const connection = await (await database()).getConnection();
+  const lockName = "app_paper_trades:open";
   try {
-    await (await database()).execute(
+    // Serialize the count and insert across workers sharing the MySQL ledger.
+    const [[lock]] = await connection.query<(RowDataPacket & { acquired: number | null })[]>(
+      "SELECT GET_LOCK(?, 5) AS acquired", [lockName],
+    );
+    if (lock.acquired !== 1) throw new Error("Could not acquire the Paper Trade entry lock");
+    const [[{ openCount }]] = await connection.query<(RowDataPacket & { openCount: number })[]>(
+      "SELECT COUNT(*) AS openCount FROM app_paper_trades WHERE closedAt IS NULL",
+    );
+    if (openCount >= MAX_PAPER_POSITIONS) return false;
+    await connection.execute(
       `INSERT INTO app_paper_trades (id, securityId, symbol, entry, stop, quantity, capital, riskPercent, openedAt)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [trade.id, trade.securityId, trade.symbol, trade.entry, trade.stop, trade.quantity, trade.capital, trade.riskPercent, trade.openedAt],
@@ -76,6 +88,13 @@ export async function openPaperTrade(trade: PaperTrade) {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ER_DUP_ENTRY") return false;
     throw error;
+  } finally {
+    try {
+      await connection.query("SELECT RELEASE_LOCK(?)", [lockName]);
+      connection.release();
+    } catch {
+      connection.destroy();
+    }
   }
 }
 

@@ -1,3 +1,6 @@
+export const MAX_PAPER_POSITIONS = 5;
+export const MAX_PAPER_ALLOCATION_PERCENT = 20;
+
 export type PaperTrade = {
   id: string;
   securityId: string;

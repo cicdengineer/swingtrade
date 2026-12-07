@@ -70,7 +70,7 @@ const worker = load("paperTradeAutomation", {
     },
   },
   "./thirtyInThirtyScreenerService": { runThirtyInThirtyScreener: async () => ({
-    results: ["1", "2", "3"].map(security_id => ({
+    results: ["1", "2", "3", "4", "5", "6", "7"].map(security_id => ({
       security_id, symbol: `STOCK${security_id}`,
       recent: closes.map(close => ({ trade_date: +now < Date.parse("2026-12-07") ? "2026-12-03" : "2026-12-04", close })),
     })),
@@ -130,4 +130,26 @@ await flush();
 tick("1", 170);
 assert.equal(ledger.length, 4, "The next session can enter again");
 assert.notEqual(ledger[1].id, ledger[3].id);
+
+// One legacy position and one automated position are already open.
+for (const id of ["4", "5", "6", "7"]) tick(id, 170, { dayLow: 169 });
+await flush();
+const openTrades = ledger.filter(trade => trade.closedAt === null);
+assert.equal(openTrades.length, 5, "Pending entries and legacy positions count toward the limit");
+assert.equal(openTrades.some(trade => trade.securityId === "7"), false);
+const cappedTrade = openTrades.find(trade => trade.securityId === "4");
+assert.equal(cappedTrade.quantity, 1176);
+assert.equal(cappedTrade.stop, 169);
+assert.equal(paper.paperTarget(cappedTrade), 175);
+
+now += 1_000;
+tick("4", 169, { full: false });
+tick("7", 170, { dayLow: 169 });
+await flush();
+assert.equal(cappedTrade.exitPrice, 169);
+assert.equal(ledger.some(trade => trade.securityId === "7"), false, "An in-flight exit still occupies its slot");
+tick("7", 170, { dayLow: 169 });
+await flush();
+assert.equal(ledger.filter(trade => trade.closedAt === null).length, 5, "A confirmed exit frees a slot");
+assert.equal(ledger.at(-1).securityId, "7");
 console.log("Paper Trade automation tests passed.");
