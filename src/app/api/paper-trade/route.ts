@@ -13,10 +13,10 @@ const validId = (id: unknown): id is string => typeof id === "string" &&
 const validPrice = (price: unknown): price is number =>
   typeof price === "number" && Number.isFinite(price) && price > 0 && price <= 1_000_000_000;
 
-export async function GET() {
+export async function GET(request: Request) {
   if (!(await getServerSession(authOptions))?.isAdmin) return forbidden();
   try {
-    return NextResponse.json({ trades: await listPaperTrades() });
+    return NextResponse.json({ trades: await listPaperTrades(new URL(request.url).searchParams.get("strategy") === "early-volume" ? "early-volume" : "stoch98") });
   } catch (error) {
     console.error("Could not load paper trades", error);
     return fail("Could not load paper trades.", 500);

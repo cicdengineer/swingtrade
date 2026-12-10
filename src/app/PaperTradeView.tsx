@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { isAutomatedPaperTrade, paperExitTrigger, paperPnl, paperTarget, type PaperTrade } from "@/lib/paperTrade";
+import { EARLY_VOLUME_EXIT_TIME, isAutomatedPaperTrade, paperExitTrigger, paperPnl, paperSide, paperTarget, type PaperStrategy, type PaperTrade } from "@/lib/paperTrade";
 
 const money = (value: number) => new Intl.NumberFormat("en-IN", {
   style: "currency", currency: "INR", maximumFractionDigits: 2,
@@ -10,8 +10,8 @@ const marketTime = new Intl.DateTimeFormat("en-IN", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata",
 });
 
-async function requestLedger(method = "GET", body?: object) {
-  const response = await fetch("/api/paper-trade", {
+async function requestLedger(strategy: PaperStrategy, method = "GET", body?: object) {
+  const response = await fetch(`/api/paper-trade?strategy=${strategy}`, {
     method, cache: "no-store",
     ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   });
@@ -23,9 +23,11 @@ async function requestLedger(method = "GET", body?: object) {
 type Quote = { securityId: string; ltp: number; lastTradeTime?: number; receivedAt: number };
 const quoteTime = (quote: Quote) => quote.lastTradeTime ? quote.lastTradeTime * 1000 : quote.receivedAt;
 
-export default function PaperTradeView({ chart }: {
+export default function PaperTradeView({ chart, strategy = "stoch98" }: {
+  strategy?: PaperStrategy;
   chart: (points: { date: string; cumulative: number }[]) => ReactNode;
 }) {
+  const early = strategy === "early-volume";
   const [trades, setTrades] = useState<PaperTrade[] | null>(null);
   const ledgerRevision = useRef(0);
   const [ledgerError, setLedgerError] = useState("");
@@ -43,7 +45,7 @@ export default function PaperTradeView({ chart }: {
     async function refresh() {
       const revision = ledgerRevision.current;
       try {
-        const result = await requestLedger();
+        const result = await requestLedger(strategy);
         if (active && revision === ledgerRevision.current) {
           setTrades(result.trades);
           setLedgerError("");
@@ -56,7 +58,7 @@ export default function PaperTradeView({ chart }: {
     }
     void refresh();
     return () => { active = false; clearTimeout(timer); };
-  }, []);
+  }, [strategy]);
 
   const open = trades?.filter(trade => trade.closedAt === null) ?? [];
   const closed = trades?.filter(trade => trade.closedAt !== null)
@@ -89,7 +91,7 @@ export default function PaperTradeView({ chart }: {
     setSaving(true);
     setError("");
     try {
-      const result = await requestLedger("PATCH", { id, exitPrice: Number(exitPrice) });
+      const result = await requestLedger(strategy, "PATCH", { id, exitPrice: Number(exitPrice) });
       ledgerRevision.current++;
       setTrades(result.trades);
       setEditing(null);
@@ -101,7 +103,7 @@ export default function PaperTradeView({ chart }: {
   }
 
   const chartDays = new Map<string, number>();
-  const marketDate = new Intl.DateTimeFormat("en-CA", { dateStyle: "short", timeZone: "Asia/Kolkata" });
+  const marketDate = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Kolkata" });
   let realized = 0;
   let wins = 0;
   let losses = 0;
@@ -116,7 +118,17 @@ export default function PaperTradeView({ chart }: {
   if (points.length) points.unshift({ date: points[0].date, cumulative: 0 });
   const unquoted = open.filter(trade => !mark(trade)).length;
   const unrealized = open.reduce((total, trade) => total + paperPnl(trade, mark(trade)?.ltp ?? trade.entry), 0);
+  const today = marketDate.format(new Date());
+  const dailyRealized = closed.filter(trade => marketDate.format(new Date(trade.closedAt!)) === today)
+    .reduce((total, trade) => total + paperPnl(trade, trade.exitPrice!), 0);
+  const invested = open.reduce((total, trade) => total + trade.entry * trade.quantity, 0);
+  const risk = open.reduce((total, trade) => total + Math.abs(trade.entry - trade.stop) * trade.quantity, 0);
   const kpis = [
+    ...(early ? [
+      ["Daily MTM", money(dailyRealized + unrealized), unquoted ? `${unquoted} awaiting quotes` : "Today’s realized plus open P&L"],
+      ["Total invested", money(invested), "Open positions at entry value"],
+      ["Outstanding risk", money(risk), "Entry-to-stop risk on open positions"],
+    ] : []),
     ["Overall P&L", money(realized + unrealized), unquoted ? `${unquoted} awaiting quotes` : ""],
     ["Open P&L", money(unrealized), `${open.length} position(s)`],
     ["Realized P&L", money(realized), `${closed.length} closed`],
@@ -124,8 +136,10 @@ export default function PaperTradeView({ chart }: {
   ];
 
   return <section className="portfolio-page">
-    <div className="data-toolbar"><div><h2>Simulation portfolio</h2>
-      <small>Stoch98 watch above 98 · Auto entry at 100 · Day-low stop or 5R exit · Up to 20% of capital per entry · Up to 5 open positions · Quote times in IST</small>
+    <div className="data-toolbar"><div><h2>{early ? "Early Vol simulation portfolio" : "Simulation portfolio"}</h2>
+      <small>{early
+        ? "All watchlists · Early Vol entries 9:15–9:45 IST · Long day-low / short day-high stop · 5R target or 3:15 IST exit · 20% per entry · 5 open positions"
+        : "Stoch98 watch above 98 · Auto entry at 100 · Day-low stop or 5R exit · Up to 20% of capital per entry · Up to 5 open positions · Quote times in IST"}</small>
     </div>{ids && <small role="status">{status}</small>}</div>
     {(error || ledgerError) && <div className="error" role="alert">{error || ledgerError}</div>}
     {!trades && !error && <p role="status">Loading paper trades…</p>}
@@ -138,18 +152,18 @@ export default function PaperTradeView({ chart }: {
       </section>
       <section className="panel"><div className="panel-head"><h2>Open positions</h2></div>
         {open.length ? <div className="table-wrap"><table>
-          <thead><tr><th>Stock</th><th>Qty</th><th>Entry</th><th>Daily-low SL</th><th>5R target</th><th>Invested</th><th>Initial risk</th><th>Last quote</th><th>Open P&amp;L</th><th>Exit</th></tr></thead>
+          <thead><tr><th>Stock</th>{early && <th>Side</th>}<th>Qty</th><th>Entry</th><th>{early ? "Stop loss" : "Daily-low SL"}</th><th>5R target</th><th>Invested</th><th>Initial risk</th><th>Last quote</th><th>Open P&amp;L</th><th>Exit</th></tr></thead>
           <tbody>{open.map(trade => {
             const automated = isAutomatedPaperTrade(trade.id);
             const quote = mark(trade);
             const pnl = quote ? paperPnl(trade, quote.ltp) : undefined;
             return <tr key={trade.id}>
-              <td><b>{trade.symbol}</b><small className="sample-warning">{marketTime.format(new Date(trade.openedAt))}</small></td>
+              <td><b>{trade.symbol}</b><small className="sample-warning">{marketTime.format(new Date(trade.openedAt))}</small></td>{early && <td>{paperSide(trade)}</td>}
               <td>{trade.quantity.toLocaleString("en-IN")}</td><td>{money(trade.entry)}</td><td>{money(trade.stop)}</td>
               <td>{automated ? money(paperTarget(trade)) : "—"}</td>
-              <td>{money(trade.entry * trade.quantity)}</td><td>{money((trade.entry - trade.stop) * trade.quantity)}</td>
+              <td>{money(trade.entry * trade.quantity)}</td><td>{money(Math.abs(trade.entry - trade.stop) * trade.quantity)}</td>
               <td>{quote ? <>{money(quote.ltp)}<small className="sample-warning">{marketTime.format(quoteTime(quote))}</small></> : "Awaiting quote"}
-                {quote && quote.ltp <= trade.stop && <small className="sample-warning negative">At or below stop</small>}</td>
+                {quote && paperExitTrigger(trade, quote.ltp) === "Stop loss" && <small className="sample-warning negative">Stop reached</small>}</td>
               <td className={pnl === undefined ? undefined : pnl >= 0 ? "positive" : "negative"}>{pnl === undefined ? "—" : money(pnl)}</td>
               <td>{automated ? "Automatic" : editing === trade.id ? <form className="toolbar-actions" onSubmit={event => { event.preventDefault(); void close(trade.id); }}>
                 <input className="plain-input" aria-label={`Exit price for ${trade.symbol}`} type="number" min="0.01" max="1000000000" step="any" required value={exitPrice} onChange={event => setExitPrice(event.target.value)} disabled={saving}/>
@@ -161,17 +175,18 @@ export default function PaperTradeView({ chart }: {
               }}>Close</button>}</td>
             </tr>;
           })}</tbody>
-        </table></div> : <p className="panel-empty">Waiting for a live Stoch98 entry at 100.</p>}
+        </table></div> : <p className="panel-empty">{early ? "Waiting for a live Early Vol entry." : "Waiting for a live Stoch98 entry at 100."}</p>}
       </section>
       <section className="panel"><div className="panel-head"><h2>{showHistory ? "Closed positions" : "Recently closed positions"}</h2>
         {closed.length > 5 && <button className="secondary compact" onClick={() => setShowHistory(!showHistory)}>{showHistory ? "Show recent" : `Show all ${closed.length}`}</button>}</div>
         {closed.length ? <div className="table-wrap"><table>
-          <thead><tr><th>Stock</th><th>Opened</th><th>Closed</th><th>Qty</th><th>Entry</th><th>Daily-low SL</th><th>Exit</th><th>Exit reason</th><th>Realized P&amp;L</th></tr></thead>
+          <thead><tr><th>Stock</th>{early && <th>Side</th>}<th>Opened</th><th>Closed</th><th>Qty</th><th>Entry</th><th>{early ? "Stop loss" : "Daily-low SL"}</th><th>Exit</th><th>Exit reason</th><th>Realized P&amp;L</th></tr></thead>
           <tbody>{(showHistory ? closed : closed.slice(0, 5)).map(trade => {
             const pnl = paperPnl(trade, trade.exitPrice!);
-            return <tr key={trade.id}><td><b>{trade.symbol}</b></td><td>{marketTime.format(new Date(trade.openedAt))}</td><td>{marketTime.format(new Date(trade.closedAt!))}</td>
+            return <tr key={trade.id}><td><b>{trade.symbol}</b></td>{early && <td>{paperSide(trade)}</td>}<td>{marketTime.format(new Date(trade.openedAt))}</td><td>{marketTime.format(new Date(trade.closedAt!))}</td>
               <td>{trade.quantity.toLocaleString("en-IN")}</td><td>{money(trade.entry)}</td><td>{money(trade.stop)}</td>
-              <td>{money(trade.exitPrice!)}</td><td>{isAutomatedPaperTrade(trade.id) ? paperExitTrigger(trade, trade.exitPrice!) : "Manual"}</td><td className={pnl >= 0 ? "positive" : "negative"}>{money(pnl)}</td></tr>;
+              <td>{money(trade.exitPrice!)}</td><td>{early && Date.parse(trade.closedAt!) >= Date.parse(`${marketDate.format(new Date(trade.openedAt))}T${EARLY_VOLUME_EXIT_TIME}+05:30`)
+                ? "Time exit" : isAutomatedPaperTrade(trade.id) ? paperExitTrigger(trade, trade.exitPrice!) : "Manual"}</td><td className={pnl >= 0 ? "positive" : "negative"}>{money(pnl)}</td></tr>;
           })}</tbody>
         </table></div> : <p className="panel-empty">No closed positions yet.</p>}
       </section>

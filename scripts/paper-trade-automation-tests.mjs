@@ -35,6 +35,7 @@ class TestDate extends Date {
   constructor(...args) { super(...(args.length ? args : [now])); }
   static now() { return now; }
 }
+const earlyLedger = [];
 const ledger = [{
   id: "00000000-0000-4000-8000-000000000000", securityId: "3", entry: 170, stop: 160,
   openedAt: "2026-12-03T04:30:00.000Z", closedAt: null,
@@ -56,17 +57,18 @@ const worker = load("paperTradeAutomation", {
   "./historicalDataService": {
     getIndiaTradingDate: date => new Date(+date + 330 * 60_000).toISOString().slice(0, 10),
     getLatestTradingSessionDate: date => +date < Date.parse("2026-12-07") ? "2026-12-03" : "2026-12-04",
+    getIntradayData: async () => [{ date: "2026-12-07T09:45:00.000Z", open: 168 }],
     isNseBusinessDay: date => date !== "2026-12-05",
   },
   "./paperTradeStore": {
-    listPaperTrades: async () => ledger.map(trade => ({ ...trade })),
-    openPaperTrade: async trade => { ledger.push(trade); return true; },
-    closePaperTrade: async (id, exitPrice, closedAt) => {
+    listPaperTrades: async strategy => (strategy === "early-volume" ? earlyLedger : ledger).map(trade => ({ ...trade })),
+    openPaperTrade: async (trade, strategy) => { (strategy === "early-volume" ? earlyLedger : ledger).push(trade); return true; },
+    closePaperTrade: async (id, exitPrice, closedAt, strategy) => {
       if (exitPrice === 159.75 && failStopWrite) {
         failStopWrite = false;
         throw new Error("Simulated ledger outage");
       }
-      Object.assign(ledger.find(trade => trade.id === id), { exitPrice, closedAt });
+      Object.assign((strategy === "early-volume" ? earlyLedger : ledger).find(trade => trade.id === id), { exitPrice, closedAt });
     },
   },
   "./thirtyInThirtyScreenerService": { runThirtyInThirtyScreener: async () => ({
@@ -75,6 +77,9 @@ const worker = load("paperTradeAutomation", {
       recent: closes.map(close => ({ trade_date: +now < Date.parse("2026-12-07") ? "2026-12-03" : "2026-12-04", close })),
     })),
   }) },
+  "./earlyVolumePaperCandidates": { loadEarlyVolumeCandidates: async () => new Map(
+    ["1", "2", "3", "4"].map(id => [id, { symbol: `STOCK${id}`, averageVolume: 1_000, matches: () => true }]),
+  ) },
   "./tradeManagementStore": { getTradingSettings: async () => ({ totalCapital: 1_000_000, riskPercent: 0.6 }) },
 }, { Date: TestDate, console: { error: (...args) => errors.push(args) }, setInterval: callback => { refresh = callback; return { unref() {} }; } });
 
@@ -152,4 +157,52 @@ tick("7", 170, { dayLow: 169 });
 await flush();
 assert.equal(ledger.filter(trade => trade.closedAt === null).length, 5, "A confirmed exit frees a slot");
 assert.equal(ledger.at(-1).securityId, "7");
-console.log("Paper Trade automation tests passed.");
+now = Date.parse("2026-12-07T09:14:30+05:30");
+worker.startEarlyVolumePaperTradeAutomation();
+await flush();
+
+function earlyTick(securityId, ltp, volume = 300) {
+  const lastTradeTime = now / 1000;
+  listener({ securityId, ltp, dayOpen: 165, dayLow: 160, dayHigh: 170, volume, lastTradeTime,
+    dayQuoteTradeTime: lastTradeTime, receivedAt: now });
+}
+
+earlyTick("1", 163);
+assert.equal(earlyLedger.length, 0, "No pre-open entry");
+now = Date.parse("2026-12-07T09:15:01+05:30");
+earlyTick("1", 163, 299);
+earlyTick("1", 165);
+assert.equal(earlyLedger.length, 0, "Require Early Vol and a direction");
+earlyTick("1", 163);
+earlyTick("1", 167);
+earlyTick("2", 167);
+earlyTick("3", 168);
+await flush();
+assert.equal(earlyLedger.length, 3, "No second trade on a symbol that changes direction");
+const [short, long, recovery] = earlyLedger;
+assert.equal(paper.paperSide(short), "Short");
+assert.equal(short.stop, 170);
+assert.equal(short.quantity, 857);
+assert.equal(paper.paperTarget(short), 128);
+assert.equal(paper.paperSide(long), "Long");
+assert.equal(long.stop, 160);
+assert.equal(paper.paperTarget(long), 202);
+
+now = Date.parse("2026-12-07T09:45:00+05:30");
+earlyTick("4", 167);
+earlyTick("1", 128);
+await flush();
+assert.equal(earlyLedger.length, 3, "New entries stop at 09:45");
+assert.equal(short.exitPrice, 128);
+assert.equal(paper.paperPnl(short, short.exitPrice), 29_995);
+
+now = Date.parse("2026-12-07T15:15:00+05:30");
+earlyTick("2", 168);
+await flush();
+assert.equal(long.exitPrice, 168, "Close a position that misses its target at 15:15");
+now += 90_000;
+refresh();
+await flush();
+assert.equal(recovery.exitPrice, 168, "Recover the time exit from the 15:15 bar when live quotes were unavailable");
+assert.equal(recovery.closedAt, "2026-12-07T09:45:00.000Z");
+console.log("Stoch98 and Early Vol Paper Trade automation tests passed.");
