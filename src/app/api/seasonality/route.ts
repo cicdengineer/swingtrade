@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSeasonalityDataset } from "@/lib/seasonalityEngine";
+import { eligibleSeasonalityStocks, seasonalityDashboardMovement } from "@/lib/seasonalityDashboard";
 import type { UniverseName } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ export async function GET(req: NextRequest) {
   const search = (url.searchParams.get("search") || "").toLowerCase();
   const securityId = url.searchParams.get("securityId");
   const beforeYear = Number(url.searchParams.get("beforeYear") || 0);
-  const data = await getSeasonalityDataset();
+  const { dailyPrices, ...data } = await getSeasonalityDataset();
   let statistics = data.statistics.filter((row) => row.window_key === windowKey);
   if (universe && universe !== "ALL") statistics = statistics.filter((row) => row.universe_name === universe);
   if (sector !== "ALL") statistics = statistics.filter((row) => row.sector === sector);
@@ -20,5 +21,10 @@ export async function GET(req: NextRequest) {
   const observations = securityId
     ? data.observations.filter((row) => row.security_id === securityId && row.window_key === windowKey && (!beforeYear || row.occurrence_year < beforeYear)).sort((a, b) => a.occurrence_year - b.occurrence_year)
     : [];
-  return NextResponse.json({ ...data, statistics, observations });
+  const window = data.windows.find(item => item.key === windowKey);
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const dashboard = window && !securityId
+    ? seasonalityDashboardMovement(eligibleSeasonalityStocks(statistics), dailyPrices, window, today)
+    : null;
+  return NextResponse.json({ ...data, windowKey, statistics, observations, dashboard });
 }

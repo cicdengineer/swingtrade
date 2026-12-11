@@ -296,6 +296,7 @@ export async function rebuildSeasonalityStatistics() {
 export async function getSeasonalityDataset() {
   const db = await readDatabase();
   return {
+    dailyPrices: db.daily_prices,
     windows: seasonalWindows,
     statistics: db.seasonal_statistics,
     observations: db.seasonal_observations,
