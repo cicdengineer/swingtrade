@@ -386,3 +386,30 @@
 @media (max-width: 830px) {
   .seasonality-dashboard-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.seasonality-monthly { min-width: 0; border-top: 3px solid var(--board-accent, var(--green)); }
+.seasonality-monthly .panel-head p { margin: 6px 0 3px; font-size: 13px; }
+.seasonality-monthly .panel-head small { color: var(--muted); }
+.seasonality-month-picker { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; padding: 0 16px 14px; }
+.seasonality-month-picker button {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px;
+  border: 1px solid var(--line); border-radius: 7px; padding: 9px; background: var(--bg); color: var(--text);
+  cursor: pointer; font: inherit; font-size: 12px;
+}
+.seasonality-month-picker button strong { color: var(--muted); font: 700 12px "DM Mono", monospace; }
+.seasonality-month-picker button[aria-pressed="true"], .seasonality-month-picker button:hover {
+  border-color: var(--green); background: color-mix(in srgb, var(--green) 12%, var(--panel));
+}
+.seasonality-month-picker button[aria-pressed="true"] strong { color: var(--text); }
+.seasonality-month-results { padding: 0 16px 8px; }
+.seasonality-month-results h3 { margin: 0; font-size: 14px; }
+.seasonality-monthly .table-wrap { max-height: 420px; margin-inline: 0; padding-inline: 0; }
+.seasonality-monthly table { min-width: 570px; }
+.seasonality-monthly th { position: sticky; top: 0; z-index: 1; background: var(--panel); }
+.seasonality-monthly th:first-child, .seasonality-monthly td:first-child { text-align: left; }
+.seasonality-month-stock { display: grid; gap: 3px; padding: 0; background: transparent; border: 0; text-align: left; color: var(--text); cursor: pointer; }
+.seasonality-month-stock:hover strong { text-decoration: underline; }
+.seasonality-month-stock small { color: var(--muted); }
+.seasonality-month-history { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.seasonality-month-history li { display: grid; gap: 5px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; background: color-mix(in srgb, var(--green) 9%, var(--panel)); }
+@media (max-width: 700px) { .seasonality-month-picker { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

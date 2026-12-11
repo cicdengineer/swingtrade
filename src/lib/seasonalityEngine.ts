@@ -297,6 +297,7 @@ export async function getSeasonalityDataset() {
   const db = await readDatabase();
   return {
     dailyPrices: db.daily_prices,
+    currentMembers: db.universe_members.filter(member => member.is_current_constituent && member.security_id),
     windows: seasonalWindows,
     statistics: db.seasonal_statistics,
     observations: db.seasonal_observations,
