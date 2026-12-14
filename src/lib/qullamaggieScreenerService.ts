@@ -1,5 +1,5 @@
 import "server-only";
-import { readDatabase } from "./localDatabase";
+import { readScreenerMarketData } from "./localDatabase";
 import { analyzeQStock, defaultQFilters, type QFilters } from "./qullamaggieLogic";
 import type { DailyPriceRecord } from "./types";
 
@@ -18,7 +18,7 @@ function normalize(input: Partial<QFilters>): QFilters {
   return f;
 }
 async function calculate(filters: QFilters, asOf?: string) {
-  const db = await readDatabase();
+  const db = await readScreenerMarketData();
   const members = [...new Map(db.universe_members.filter(m => m.is_current_constituent && m.security_id && (filters.universe === "ALL" || filters.universe === m.universe_name)).map(m => [m.security_id, m])).values()];
   const wanted = new Set(members.map(m => m.security_id));
   const prices = db.daily_prices.filter(row => wanted.has(row.security_id));

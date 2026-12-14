@@ -1,6 +1,6 @@
 import "server-only";
 import type { DailyPriceRecord, UniverseName } from "./types";
-import { readDatabase } from "./localDatabase";
+import { readScreenerMarketData } from "./localDatabase";
 import { calculateEma, calculateSma } from "./swingScreenerService";
 
 export type StochRsiSetupType = "GREEN_SETUP" | "BLUE_SETUP";
@@ -269,7 +269,7 @@ export function analyzeStochRsiStock(input: {
 
 async function calculateStochRsiScreener(filters: Partial<StochRsiScreenerFilters> = {}) {
   const merged = { ...defaultStochRsiScreenerFilters, ...filters };
-  const db = await readDatabase();
+  const db = await readScreenerMarketData();
   const members = db.universe_members.filter((member) =>
     member.is_current_constituent &&
     member.security_id &&

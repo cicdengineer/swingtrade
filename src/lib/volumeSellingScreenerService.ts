@@ -1,5 +1,5 @@
 import "server-only";
-import { readDatabase } from "./localDatabase";
+import { readScreenerMarketData } from "./localDatabase";
 import { findVolumeSellingSetup } from "./volumeSellingLogic";
 import type { DailyPriceRecord, UniverseName } from "./types";
 
@@ -10,7 +10,7 @@ export type VolumeSellingRow = NonNullable<ReturnType<typeof findVolumeSellingSe
 };
 
 export async function runVolumeSellingScreener() {
-  const db = await readDatabase();
+  const db = await readScreenerMarketData();
   const bySecurity = new Map<string, DailyPriceRecord[]>();
   for (const price of db.daily_prices) {
     const list = bySecurity.get(price.security_id) ?? [];

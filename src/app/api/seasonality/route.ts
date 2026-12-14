@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
   const search = (url.searchParams.get("search") || "").toLowerCase();
   const securityId = url.searchParams.get("securityId");
   const beforeYear = Number(url.searchParams.get("beforeYear") || 0);
-  const { dailyPrices, currentMembers, ...data } = await getSeasonalityDataset();
+  const { dailyPrices, currentMembers, ...data } = await getSeasonalityDataset(securityId || undefined);
   let statistics = data.statistics.filter((row) => row.window_key === windowKey);
   if (universe && universe !== "ALL") statistics = statistics.filter((row) => row.universe_name === universe);
   if (sector !== "ALL") statistics = statistics.filter((row) => row.sector === sector);

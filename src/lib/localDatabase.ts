@@ -364,6 +364,55 @@ export async function readDatabase(): Promise<SeasonalityDatabase> {
   return useMysqlStorage ? ensureMysqlDatabase() : ensureJsonFileDb();
 }
 
+async function readDatabaseCollections(collections: readonly DatabaseCollectionName[], observationSecurityId?: string) {
+  if (!useMysqlStorage) return readDatabase();
+  await ensureMysqlDb();
+  const placeholders = collections.map(() => "?").join(",");
+  const observations = observationSecurityId
+    ? " OR (collection_name = 'seasonal_observations' AND shard_key = ?)"
+    : "";
+  const [rows] = await withMysqlRetry(() => getMysqlPool().execute<MysqlRow[]>(
+    `SELECT collection_name, data FROM seasonality_json_collections WHERE document_id = ?
+     AND (collection_name IN (${placeholders})${observations})`,
+    [mysqlDatabaseId, ...collections, ...(observationSecurityId ? [observationSecurityId] : [])],
+  ));
+  // Keep the legacy-store migration path for databases with no collection shards yet.
+  return databaseFromShards(rows) ?? readDatabase();
+}
+
+let screenerMarketDataRead: ReturnType<typeof loadScreenerMarketData> | undefined;
+
+async function loadScreenerMarketData() {
+  const { daily_prices, universe_members } = await readDatabaseCollections(["daily_prices", "universe_members"]);
+  return { daily_prices, universe_members };
+}
+
+export function readScreenerMarketData() {
+  // Several screeners run together. Share the read while it is in flight, then release it.
+  screenerMarketDataRead ??= loadScreenerMarketData().finally(() => { screenerMarketDataRead = undefined; });
+  return screenerMarketDataRead;
+}
+
+export function readSeasonalityReportData(securityId?: string) {
+  const collections: DatabaseCollectionName[] = ["seasonal_statistics", "seasonal_exclusions", "seasonality_builds"];
+  if (!securityId) collections.push("daily_prices", "universe_members");
+  return readDatabaseCollections(collections, securityId);
+}
+
+export async function readStoredPriceSecurityIds() {
+  if (useMysqlStorage) {
+    await ensureMysqlDb();
+    const [rows] = await withMysqlRetry(() => getMysqlPool().execute<MysqlRow[]>(
+      `SELECT shard_key FROM seasonality_json_collections
+       WHERE document_id = ? AND collection_name = 'daily_prices' AND shard_key <> 'default'`,
+      [mysqlDatabaseId],
+    ));
+    if (rows.length) return rows.flatMap(({ shard_key }) => shard_key ? [shard_key] : []);
+  }
+  const { daily_prices } = await readDatabase();
+  return [...new Set(daily_prices.map(row => row.security_id).filter(Boolean))];
+}
+
 export async function readLatestDownloadJob(): Promise<DataDownloadJobRecord | null> {
   if (!useMysqlStorage) return (await readDatabase()).data_download_jobs[0] ?? null;
   await ensureMysqlDb();

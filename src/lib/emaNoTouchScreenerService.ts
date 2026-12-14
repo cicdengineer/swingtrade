@@ -1,6 +1,6 @@
 import "server-only";
 import type { DailyPriceRecord, UniverseName } from "./types";
-import { readDatabase } from "./localDatabase";
+import { readScreenerMarketData } from "./localDatabase";
 import { defaultEmaCatchupCriteria, findEmaCatchup, type EmaCatchupCriteria } from "./emaNoTouchLogic";
 
 export type EmaNoTouchFilters = EmaCatchupCriteria & { universe: UniverseName | "ALL"; minAverageDailyTradedValue: number };
@@ -29,7 +29,7 @@ export function analyzeEmaNoTouchStock(input: { securityId: string; symbol: stri
 }
 
 async function calculate(filters: EmaNoTouchFilters) {
-  const db = await readDatabase();
+  const db = await readScreenerMarketData();
   const pricesBySecurity = new Map<string, DailyPriceRecord[]>();
   for (const price of db.daily_prices) {
     const list = pricesBySecurity.get(price.security_id);

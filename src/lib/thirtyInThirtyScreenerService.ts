@@ -1,6 +1,6 @@
 import "server-only";
 import type { DailyPriceRecord, UniverseName } from "./types";
-import { readDatabase } from "./localDatabase";
+import { readScreenerMarketData } from "./localDatabase";
 import { calculateEma, calculateSma } from "./swingScreenerService";
 import { calculateStochRsiD } from "./stochRsiScreenerService";
 
@@ -287,7 +287,7 @@ export function analyzeStock(input: {
 }
 
 async function calculateThirtyInThirtyScreener(filters: ThirtyInThirtyFilters) {
-  const db = await readDatabase();
+  const db = await readScreenerMarketData();
   const eligibleMembers = db.universe_members.filter((member) =>
     member.is_current_constituent &&
     member.security_id &&

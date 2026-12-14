@@ -7,7 +7,7 @@ import type {
   SeasonalWindow,
   UniverseName,
 } from "./types";
-import { readDatabase, writeDatabase } from "./localDatabase";
+import { readDatabase, readSeasonalityReportData, writeDatabase } from "./localDatabase";
 
 const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -293,8 +293,8 @@ export async function rebuildSeasonalityStatistics() {
   }
 }
 
-export async function getSeasonalityDataset() {
-  const db = await readDatabase();
+export async function getSeasonalityDataset(securityId?: string) {
+  const db = await readSeasonalityReportData(securityId);
   return {
     dailyPrices: db.daily_prices,
     currentMembers: db.universe_members.filter(member => member.is_current_constituent && member.security_id),
