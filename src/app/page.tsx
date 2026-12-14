@@ -2727,12 +2727,6 @@ function CombinedScreenerView({ settings, emaFilters, stochFilters, setLiveFeedS
   }, [fullAccess, filters, month, emaFilters, stochFilters]);
   latestRun.current = run;
   useEffect(() => { void run(); }, [month, filters.universe]);
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible" && isNseSessionOpen()) void run();
-    }, 120_000);
-    return () => window.clearInterval(timer);
-  }, [run]);
   return <>
     {error && <div className="error">{error}</div>}
     {sourceErrors.length > 0 && <div className="notice"><AlertTriangle size={18}/><span>{sourceErrors.join(" · ")}</span></div>}
