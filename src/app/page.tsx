@@ -63,7 +63,7 @@ import Nifty500MiniChart from "./Nifty500MiniChart";
 import { latestDailyStop, swingLowBeforeLatest } from "@/lib/entrySizing";
 import { findVolumeSellingSignal, type VolumeSellingSignal } from "@/lib/volumeSellingLogic";
 import { findStochHigh, type StochHighLine } from "@/lib/stochHigh";
-import { matchesStochHL } from "@/lib/stochHL";
+import { findStochHLPeak, matchesStochHL } from "@/lib/stochHL";
 import { findSwingHigh, isAboveSwingHighRed, type SwingHighSignal } from "@/lib/swingHigh";
 import type { VolumeSellingRow } from "@/lib/volumeSellingScreenerService";
 
@@ -2601,6 +2601,9 @@ function ThirtyInThirtyChartPanel({ earnings, selected, chartMonths, settings, r
   const livePreviousDailyStochD = mergedDailyRows.at(-2)?.daily_stoch_d ?? liveStochValues?.at(-2);
   if (liveDailyStochD !== undefined) mergedDailyRows[mergedDailyRows.length - 1] = { ...latestDailyRow!, daily_stoch_d: liveDailyStochD };
   const stochHighLine = showScreenerStoch ? findStochHigh(mergedDailyRows) : null;
+  const stochHLPeak = showScreenerStoch
+    ? findStochHLPeak(selected.recent.filter(point => !point.is_provisional))
+    : undefined;
   const swingHighLine = showScreenerStoch ? findSwingHigh(mergedDailyRows) : null;
   const dailyRows = lastTradingMonths(mergedDailyRows, chartMonths === 6 ? 126 : 63);
   const activeRows = timeframe === "daily" ? dailyRows : todayMinuteRows(hourlyRows);
@@ -2627,7 +2630,7 @@ function ThirtyInThirtyChartPanel({ earnings, selected, chartMonths, settings, r
       </div>
     </div>
     {breakout && earningsCandle && <EarningsBreakoutSummary signal={breakout} level={earningsCandle.high} />}
-    <CleanCandleChart earnings={earnings} earningsCandle={earningsCandle} rows={timeframe === "daily" ? mergedDailyRows : activeRows} timeframe={timeframe} loading={timeframe === "1min" && hourlyLoading} error={timeframe === "1min" ? hourlyError : ""} dailySessions={chartMonths === 6 ? 126 : 63} emaKey="ema10" emaPeriod={10} emaLabel="10 EMA" showLatestEmaReclaimMarker={timeframe === "daily"} swingLowPoint={timeframe === "daily" ? thirtyInThirtySwingLowPoint(dailyRows) : undefined} referenceStyle={referenceStyle} highlightVolume={showScreenerStoch} showScreenerStoch={showScreenerStoch} swingHighLine={timeframe === "daily" ? swingHighLine : null} rightPadding={showScreenerStoch ? 40 : 0} chartWidth={chartWidth} abnormalSignal={timeframe === "daily" ? abnormalSignal : undefined} />
+    <CleanCandleChart earnings={earnings} earningsCandle={earningsCandle} rows={timeframe === "daily" ? mergedDailyRows : activeRows} timeframe={timeframe} loading={timeframe === "1min" && hourlyLoading} error={timeframe === "1min" ? hourlyError : ""} dailySessions={chartMonths === 6 ? 126 : 63} emaKey="ema10" emaPeriod={10} emaLabel="10 EMA" showLatestEmaReclaimMarker={timeframe === "daily"} swingLowPoint={timeframe === "daily" ? thirtyInThirtySwingLowPoint(dailyRows) : undefined} referenceStyle={referenceStyle} highlightVolume={showScreenerStoch} showScreenerStoch={showScreenerStoch} stochHLPeak={timeframe === "daily" ? stochHLPeak : undefined} swingHighLine={timeframe === "daily" ? swingHighLine : null} rightPadding={showScreenerStoch ? 40 : 0} chartWidth={chartWidth} abnormalSignal={timeframe === "daily" ? abnormalSignal : undefined} />
     {timeframe === "daily" && dailyError && <div className="chart-empty">Live daily candle unavailable: {dailyError}</div>}
   </div>
     <ThirtyInThirtyScoreTiles selected={selected} chartMonths={chartMonths} liveDailyStochD={liveDailyStochD} livePreviousDailyStochD={livePreviousDailyStochD} stochOnly stochHighLine={stochHighLine} />
@@ -3745,7 +3748,7 @@ function StochDPanel({ values, width, label, rightPadding = 0 }: { values: Array
   </svg></div>;
 }
 
-function CleanCandleChart({ earnings, earningsCandle, rows, timeframe, loading, error, highVolumeRatio = 1.8, dailySessions = 63, emaKey = "ema50", emaPeriod = 50, emaLabel = "50 EMA", showLatestEmaReclaimMarker = false, swingLowPoint, highCandle, stopLevel, referenceStyle = false, highlightVolume = false, showScreenerStoch = false, stochHighLine, swingHighLine, abnormalSignal, rightPadding = 0, chartWidth, pennant }: { pennant?: FlagBoundaries; chartWidth?: number; earnings?: EarningsEvent[]; earningsCandle?: ReturnType<typeof latestEarningsCandle>; rows: DailyChartPoint[]; timeframe: ChartTimeframe; loading?: boolean; error?: string; highVolumeRatio?: number; dailySessions?: number; emaKey?: "ema10" | "ema50"; emaPeriod?: number; emaLabel?: string; showLatestEmaReclaimMarker?: boolean; swingLowPoint?: DailyChartPoint; highCandle?: { date: string; high: number }; stopLevel?: number; referenceStyle?: boolean; highlightVolume?: boolean; showScreenerStoch?: boolean; stochHighLine?: StochHighLine | null; swingHighLine?: SwingHighSignal | null; rightPadding?: number; abnormalSignal?: NonNullable<ReturnType<typeof summarizeRecentVolume>["latestSpike"]> }) {
+function CleanCandleChart({ earnings, earningsCandle, rows, timeframe, loading, error, highVolumeRatio = 1.8, dailySessions = 63, emaKey = "ema50", emaPeriod = 50, emaLabel = "50 EMA", showLatestEmaReclaimMarker = false, swingLowPoint, highCandle, stopLevel, referenceStyle = false, highlightVolume = false, showScreenerStoch = false, stochHighLine, stochHLPeak, swingHighLine, abnormalSignal, rightPadding = 0, chartWidth, pennant }: { pennant?: FlagBoundaries; chartWidth?: number; earnings?: EarningsEvent[]; earningsCandle?: ReturnType<typeof latestEarningsCandle>; rows: DailyChartPoint[]; timeframe: ChartTimeframe; loading?: boolean; error?: string; highVolumeRatio?: number; dailySessions?: number; emaKey?: "ema10" | "ema50"; emaPeriod?: number; emaLabel?: string; showLatestEmaReclaimMarker?: boolean; swingLowPoint?: DailyChartPoint; highCandle?: { date: string; high: number }; stopLevel?: number; referenceStyle?: boolean; highlightVolume?: boolean; showScreenerStoch?: boolean; stochHighLine?: StochHighLine | null; stochHLPeak?: Pick<DailyChartPoint, "trade_date" | "close">; swingHighLine?: SwingHighSignal | null; rightPadding?: number; abnormalSignal?: NonNullable<ReturnType<typeof summarizeRecentVolume>["latestSpike"]> }) {
   if (loading) return <div className="chart-empty">Loading {timeframe === "1min" ? "1-minute" : "hourly"} candles...</div>;
   if (error) return <div className="chart-empty">{error}</div>;
   const chartRows = timeframe === "daily" ? lastTradingMonths(rows, dailySessions) : timeframe === "1min" ? todayMinuteRows(rows) : rows.slice(-120);
@@ -3775,6 +3778,10 @@ function CleanCandleChart({ earnings, earningsCandle, rows, timeframe, loading, 
   }
   if (earningsCandle) highs.push(earningsCandle.high);
   if (earningsCandle) lows.push(earningsCandle.high);
+  if (stochHLPeak) {
+    lows.push(stochHLPeak.close);
+    highs.push(stochHLPeak.close);
+  }
   const priceMin = Math.min(...lows, ...visibleEmaValues, ...(stopLevel === undefined ? [] : [stopLevel]), ...(abnormalSignal ? [abnormalSignal.high] : []), ...(stochHighLine ? [stochHighLine.price] : []), ...(swingHighLine ? [swingHighLine.price] : []));
   const priceMax = Math.max(...highs, ...visibleEmaValues, ...(stopLevel === undefined ? [] : [stopLevel]), ...(abnormalSignal ? [abnormalSignal.high] : []), ...(stochHighLine ? [stochHighLine.price] : []), ...(swingHighLine ? [swingHighLine.price] : []));
   const candleSlot = (width - rightPadding) / chartRows.length;
@@ -3794,12 +3801,31 @@ function CleanCandleChart({ earnings, earningsCandle, rows, timeframe, loading, 
   const abnormalY = abnormalSignal && timeframe === "daily" ? scaleValue(abnormalSignal.high, priceMin, priceMax, priceHeight, 8) : undefined;
   const stochHighY = stochHighLine && timeframe === "daily" ? scaleValue(stochHighLine.price, priceMin, priceMax, priceHeight, 8) : undefined;
   const stochHighIndex = stochHighLine ? chartRows.findIndex(row => row.trade_date === stochHighLine.date) : -1;
+  const stochHLIndex = stochHLPeak ? chartRows.findIndex(row => row.trade_date === stochHLPeak.trade_date) : -1;
+  const stochHLY = stochHLPeak ? scaleValue(stochHLPeak.close, priceMin, priceMax, priceHeight, 8) : undefined;
   const swingHighY = swingHighLine && timeframe === "daily" ? scaleValue(swingHighLine.price, priceMin, priceMax, priceHeight, 8) : undefined;
   const swingHighIndex = swingHighLine ? chartRows.findIndex(row => row.trade_date === swingHighLine.date) : -1;
   const earningsIndex = earningsCandle ? chartRows.findIndex(row => row.trade_date === earningsCandle.trade_date) : -1;
   const earningsY = earningsCandle ? scaleValue(earningsCandle.high, priceMin, priceMax, priceHeight, 8) : undefined;
   const stopY = stopLevel !== undefined && highCandleIndex >= 0 ? scaleValue(stopLevel, priceMin, priceMax, priceHeight, 8) : undefined;
   const latestIndex = chartRows.length - 1;
+  const emaEnd = chartEmaValues.at(-1);
+  const vwapEnd = vwap.at(-1);
+  const priceLabels = showScreenerStoch ? [
+    { name: "Swing low", y: swingLowY },
+    { name: "Entry high", y: highCandleY },
+    { name: "Abnormal vol high", y: abnormalY },
+    { name: "StochHigh", y: stochHighY },
+    { name: "StocHL peak", y: stochHLY },
+    { name: "SwingHigh", y: swingHighY },
+    { name: "Earnings high", y: earningsY },
+    { name: "EMA stop", y: stopY },
+    { name: emaLabel, y: emaEnd === undefined ? undefined : scaleValue(emaEnd, priceMin, priceMax, priceHeight, 8) },
+    { name: "VWAP", y: vwapEnd === undefined || !Number.isFinite(vwapEnd) ? undefined : scaleValue(vwapEnd, priceMin, priceMax, priceHeight, 8) },
+  ].filter((label): label is { name: string; y: number } => label.y !== undefined)
+    .sort((a, b) => a.y - b.y) : [];
+  const labelSpacing = 12;
+  let previousLabelY = 0;
   const latestReclaimMarker = showLatestEmaReclaimMarker && latestIndex > 0 && chartEmaValues[latestIndex] !== undefined && chartEmaValues[latestIndex - 1] !== undefined && chartRows[latestIndex - 1].close < chartEmaValues[latestIndex - 1]! && chartRows[latestIndex].close > chartEmaValues[latestIndex]!
     ? {
       row: chartRows[latestIndex],
@@ -3816,6 +3842,7 @@ function CleanCandleChart({ earnings, earningsCandle, rows, timeframe, loading, 
       {highCandleY !== undefined && <line className="high-candle-line" x1={highCandleIndex * candleSlot + candleSlot / 2} x2={width} y1={highCandleY} y2={highCandleY}><title>{`High candle ${money(highCandle!.high)} on ${highCandle!.date}`}</title></line>}
       {abnormalY !== undefined && <line className="abnormal-volume-line" x1={abnormalIndex < 0 ? 0 : abnormalIndex * candleSlot + candleSlot / 2} x2={width} y1={abnormalY} y2={abnormalY}><title>{`Latest abnormal-volume candle ${abnormalSignal!.trade_date} high ${money(abnormalSignal!.high)}`}</title></line>}
       {stochHighY !== undefined && <line className="stoch-high-line" x1={stochHighIndex < 0 ? 0 : stochHighIndex * candleSlot + candleSlot / 2} x2={width} y1={stochHighY} y2={stochHighY}><title>{`StochHigh ${money(stochHighLine!.price)} from ${stochHighLine!.date}`}</title></line>}
+      {stochHLY !== undefined && <line className="stoch-hl-peak-line" x1={stochHLIndex < 0 ? 0 : (stochHLIndex + 0.5) * candleSlot} x2={width} y1={stochHLY} y2={stochHLY}><title>{`StocHL peak close ${money(stochHLPeak!.close)} on ${stochHLPeak!.trade_date}`}</title></line>}
       {swingHighY !== undefined && <line className="swing-high-line" x1={swingHighIndex < 0 ? 0 : swingHighIndex * candleSlot + candleSlot / 2} x2={width} y1={swingHighY} y2={swingHighY}><title>{`SwingHigh prior oversold low ${money(swingHighLine!.price)} from ${swingHighLine!.date}`}</title></line>}
       {earningsCandle && earningsY !== undefined && <line stroke="#000" strokeWidth={2} vectorEffect="non-scaling-stroke" x1={earningsIndex < 0 ? 0 : (earningsIndex + 0.5) * candleSlot} x2={width} y1={earningsY} y2={earningsY}><title>{`Earning Candle high ${money(earningsCandle.high)} on ${earningsCandle.trade_date}`}</title></line>}
       {stopY !== undefined && <line className="signal-stop-line" x1={highCandleIndex * candleSlot + candleSlot / 2} x2={width} y1={stopY} y2={stopY}><title>{`Signal candle 10 EMA stop loss ${money(stopLevel!)}`}</title></line>}
@@ -3839,6 +3866,17 @@ function CleanCandleChart({ earnings, earningsCandle, rows, timeframe, loading, 
       {latestReclaimMarker && <polygon className="ema-reclaim-triangle" points={`${latestReclaimMarker.x.toFixed(2)},${(latestReclaimMarker.y - 6).toFixed(2)} ${(latestReclaimMarker.x - 5).toFixed(2)},${(latestReclaimMarker.y + 4).toFixed(2)} ${(latestReclaimMarker.x + 5).toFixed(2)},${(latestReclaimMarker.y + 4).toFixed(2)}`}>
         <title>{`${chartDateLabel(latestReclaimMarker.row.trade_date, timeframe)} reclaimed ${emaLabel}: previous close below, latest close ${latestReclaimMarker.row.close.toFixed(2)} above ${latestReclaimMarker.ema.toFixed(2)}`}</title>
       </polygon>}
+      {priceLabels.map(({ name, y }, index) => {
+        const labelY = Math.max(previousLabelY + labelSpacing, Math.min(y, priceHeight - 5 - (priceLabels.length - 1 - index) * labelSpacing));
+        previousLabelY = labelY;
+        const isMovingLine = name === emaLabel || name === "VWAP";
+        const anchorX = isMovingLine ? (latestIndex + 0.5) * candleSlot : width - 3;
+        const labelX = width - 3;
+        return <g className="screener-price-label" key={name}>
+          {(labelY !== y || anchorX !== labelX) && <line x1={anchorX} y1={y} x2={labelX} y2={labelY} />}
+          <text x={labelX} y={labelY} dy=".32em" textAnchor="end">{name}</text>
+        </g>;
+      })}
     </svg>
     {timeframe === "daily" && <EarningsMarkers events={earnings} history={rows} visible={chartRows} candles rightPaddingPct={rightPadding / width * 100} />}
     {timeframe === "daily" && <div className="chart-session-dates">Latest sessions, left to right: {chartRows.slice(-3).map((row) => row.trade_date.slice(0, 10)).join(" · ")}</div>}

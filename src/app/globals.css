@@ -122,6 +122,10 @@
 .screener-tag-stoch-high{background:#dff3e8;border-color:#79b996!important;color:#176b46}
 .chart-toolbar .chart-source-tags .screener-tag-stoch-high{color:#176b46}
 .stoch-high-line{stroke:#159b59;stroke-width:2;vector-effect:non-scaling-stroke}
+.stoch-hl-peak-line{stroke:#6d42b8;stroke-width:2;stroke-dasharray:5 3;vector-effect:non-scaling-stroke}
+.screener-price-label{pointer-events:none}
+.screener-price-label text{font-size:10px;font-weight:600;fill:#263335;stroke:#fff;stroke-width:3;stroke-linejoin:round;paint-order:stroke}
+.screener-price-label line{stroke:#647277;stroke-width:1;vector-effect:non-scaling-stroke}
 .stoch-high-label{fill:#087b43;font:700 11px Manrope,sans-serif;paint-order:stroke;stroke:#fff;stroke-width:3px}
 .swing-high-line,.combined-screener-page .tile-swing-high-line{stroke:#d13545;stroke-width:2;vector-effect:non-scaling-stroke}
 .swing-high-label,.combined-screener-page .tile-swing-high-label{fill:#b42334;stroke:var(--panel);stroke-width:2px;paint-order:stroke;font:700 10px Manrope,sans-serif;pointer-events:none}
