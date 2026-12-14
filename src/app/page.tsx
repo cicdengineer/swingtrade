@@ -381,7 +381,11 @@ async function readJsonResponse<T>(response: Response, fallbackMessage: string):
     const title = text.match(/<title>(.*?)<\/title>/i)?.[1]?.trim();
     throw new Error(`${fallbackMessage}: HTTP ${response.status}${title ? ` - ${title}` : ""}`);
   }
-  const body = await response.json();
+  const body = await response.json().catch(() => {
+    throw new Error(response.ok
+      ? `${fallbackMessage}: the server response could not be read completely. Try refreshing.`
+      : `${fallbackMessage}: HTTP ${response.status}`);
+  });
   if (!response.ok) throw new Error(body?.error ?? `${fallbackMessage}: HTTP ${response.status}`);
   return body as T;
 }
