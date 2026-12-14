@@ -15,6 +15,10 @@ for (const close of [97.01, 100, 110]) {
 
 const qualifying = [...setup, point(19, 98), point(7, 99), point(9, 92)];
 assert.equal(matchesStochHL(qualifying), true, "a higher %D with a lower close cannot replace the trough");
+assert.equal(matchesStochHL(qualifying, 99.99), false, "current price below the peak close is excluded");
+assert.equal(matchesStochHL(qualifying, 100), true, "current price on the peak line is included");
+assert.equal(matchesStochHL(qualifying, 100.01), true, "current price above the peak line is included");
+assert.equal(matchesStochHL(setup, 110), false, "a price above the peak still requires a qualifying trough");
 assert.equal(matchesStochHL([...qualifying, point(5, 96)]), false, "a new %D trough updates the close comparison");
 assert.equal(matchesStochHL([...qualifying, point(20, 90), point(80, 90)]), true, "qualification persists through 80");
 assert.equal(matchesStochHL([...qualifying, point(81, 90)]), false, "crossing above 80 clears the signal");

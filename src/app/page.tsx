@@ -2830,7 +2830,7 @@ function ThirtyInThirtyScreenerView({ data, filters, setFilters, loading, onRun,
       if (!sessionOpen || fresh) return [liveAdjustedThirtyInThirty(row, tick)];
       return stoch98Only ? [row] : [];
     }).filter(row =>
-      (!stochHLOnly || matchesStochHL(row.recent.filter(point => !point.is_provisional))) &&
+      (!stochHLOnly || matchesStochHL(row.recent.filter(point => !point.is_provisional), row.current_close)) &&
       (!stoch98Only || isStoch98(row.daily_stoch_d)) &&
       (!combined || (source === "All watchlists" ? stochHLOnly || stoch98Only || rowSources(row).length > 0 : rowSources(row).includes(source))));
   }, [activeData, liveTicks, priceClock, sessionDate, qMode, qIdSet, combined, source, membership, stochHLOnly, stoch98Only]);
@@ -3133,7 +3133,7 @@ function ThirtyInThirtyScreenerView({ data, filters, setFilters, loading, onRun,
       {combined && <label title="Show stocks whose latest price is above the red line from the latest StochRSI oversold zone"><input type="checkbox" checked={aboveRedOnly} onChange={(e) => setAboveRedOnly(e.target.checked)}/><span>AboveRed</span></label>}
       <label title="Daily StochRSI %D below 80"><input type="checkbox" checked={filters.stochBelow80Only} onChange={(e) => setFilters({ ...filters, stochBelow80Only: e.target.checked })}/><span>Stoch&lt;80</span></label>
       {combined && <label title="Daily %D below 80; price within 5% below or above the highest high of the latest %D > 80 run"><input type="checkbox" checked={stochHighOnly} onChange={(e) => { setStochHighOnly(e.target.checked); if (e.target.checked) setFilters({ ...filters, upTodayOnly: false, stochBelow80Only: true }); }}/><span>StochHigh</span></label>}
-      {combined && <label title="Compare closes at the daily %D peak above 80 and trough below 20. The trough close must be less than 3% lower."><input type="checkbox" checked={stochHLOnly} onChange={(e) => {
+      {combined && <label title="Current price must be at or above the StocHL peak close. The daily %D trough below 20 must close less than 3% below the peak above 80."><input type="checkbox" checked={stochHLOnly} onChange={(e) => {
         setStochHLOnly(e.target.checked);
         if (!e.target.checked) return;
         setSelected(null);
@@ -3766,7 +3766,7 @@ function CleanCandleChart({ earnings, earningsCandle, rows, timeframe, loading, 
   const highs = chartRows.map((row) => row.high);
   const closes = chartRows.map((row) => row.close);
   const calculatedEma = timeframe === "1min" ? [] : emaValues(closes, emaPeriod);
-  const chartEmaValues = showScreenerStoch || timeframe === "1min" ? [] : chartRows.map((row, index) => row[emaKey] ?? calculatedEma[index]);
+  const chartEmaValues = timeframe === "1min" ? [] : chartRows.map((row, index) => row[emaKey] ?? calculatedEma[index]);
   const visibleEmaValues = chartEmaValues.filter((value): value is number => value !== undefined);
   const pennantStart = pennant ? chartRows.findIndex(row => row.trade_date === pennant.startDate) : -1;
   const pennantEnd = pennant ? chartRows.findIndex(row => row.trade_date === pennant.endDate) : -1;
@@ -3876,7 +3876,7 @@ function CleanCandleChart({ earnings, earningsCandle, rows, timeframe, loading, 
     </div>}
     {showScreenerStoch && <StochDPanel values={screenerD} width={width} rightPadding={rightPadding} label={`${timeframe} StochRSI percent D`} />}
     {vwap.length > 0 && <div className="thirty-reference-legend" style={{ color: "#8b5cf6" }}>Anchored VWAP (HLC3) · {chartDateLabel(chartRows[0].trade_date, timeframe)} to {chartDateLabel(chartRows.at(-1)!.trade_date, timeframe)} IST · {Number.isFinite(vwap.at(-1)) ? money(vwap.at(-1)!) : "Waiting for volume"}</div>}
-    {referenceStyle && <div className="thirty-reference-legend">{timeframe} candles{emaPath && <> · <span>10 EMA</span></>} · Volume below</div>}
+    {referenceStyle && <div className="thirty-reference-legend">{timeframe} candles{!showScreenerStoch && emaPath && <> · <span>10 EMA</span></>} · Volume below</div>}
   </div>;
 }
 

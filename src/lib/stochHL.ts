@@ -30,6 +30,7 @@ export function findStochHLPeak<Point extends StochHLPoint>(rows: readonly Point
   return Number(changePct.toFixed(10)) > -3 ? peak : undefined;
 }
 
-export function matchesStochHL(rows: readonly StochHLPoint[]): boolean {
-  return findStochHLPeak(rows) !== undefined;
+export function matchesStochHL(rows: readonly StochHLPoint[], currentPrice?: number): boolean {
+  const peak = findStochHLPeak(rows);
+  return peak !== undefined && (currentPrice === undefined || (Number.isFinite(currentPrice) && currentPrice >= peak.close));
 }
